@@ -175,6 +175,17 @@ describe('workoutSessionStore', () => {
       }
     })
 
+    it("derives a substituted lift's weight from the substitute's progression", () => {
+      const programState = createMockProgramState()
+      programState.t1['db-bench'] = { liftId: 'db-bench', tier: 'T1', weight: 30, stage: 1 }
+      const settings = { ...createMockSettings(), liftSubstitutions: [{ originalLiftId: 'bench', substituteId: 'db-bench' }] }
+
+      useWorkoutSessionStore.getState().startMaintenanceWorkout(programState, settings)
+
+      const bench = useWorkoutSessionStore.getState().workout!.exercises.find((e) => e.liftId === 'bench')
+      expect(bench).toMatchObject({ exerciseId: 'db-bench', weight: 25 })
+    })
+
     it('honours a manual override from settings', () => {
       const programState = createMockProgramState()
       programState.t1.deadlift = {
