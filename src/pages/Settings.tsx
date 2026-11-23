@@ -168,7 +168,7 @@ export function Settings() {
 
   const handleExport = async () => {
     const data = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       settings,
       programState,

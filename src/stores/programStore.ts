@@ -42,6 +42,7 @@ function createInitialState(weights: StartingWeights): ProgramState {
     },
     nextWorkoutType: 'A1',
     workoutCount: 0,
+    progressionByExercise: true,
   }
 }
 

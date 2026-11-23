@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { Workout, ProgramState, UserSettings, ExerciseDefinition, LiftSubstitution, AdditionalT3Assignment } from './types'
 import { backfillLastSuccessWeight } from './progression'
+import { migrateToExerciseProgression } from './migrateExerciseProgression'
 
 const db = new Dexie('gzclp-tracker') as Dexie & {
   workouts: EntityTable<Workout, 'id'>
@@ -246,6 +247,7 @@ interface LegacyProgramState {
   workoutCount: number
   lastSuccessWeightBackfilled?: boolean
   returnToProgression?: ProgramState['returnToProgression']
+  progressionByExercise?: true
 }
 
 function migrateLiftState(lift: LegacyLiftState): LegacyLiftState {
@@ -304,6 +306,7 @@ export async function getProgramState(): Promise<ProgramState | undefined> {
     workoutCount: stored.workoutCount,
     lastSuccessWeightBackfilled: stored.lastSuccessWeightBackfilled,
     returnToProgression: stored.returnToProgression,
+    progressionByExercise: stored.progressionByExercise,
   }
 
   // One-time backfill of lastSuccessWeight from workout history
@@ -311,6 +314,17 @@ export async function getProgramState(): Promise<ProgramState | undefined> {
     const allWorkouts = await db.workouts.toArray()
     const backfill = backfillLastSuccessWeight(migrated, allWorkouts)
     migrated = { ...backfill.state, lastSuccessWeightBackfilled: true }
+    needsUpdate = true
+  }
+
+  // Runs on every load so imported old backups are migrated too
+  const exerciseMigration = migrateToExerciseProgression(migrated, await getSettings(), await db.workouts.toArray())
+  if (exerciseMigration.changed.workouts.length > 0) {
+    const changedIds = new Set(exerciseMigration.changed.workouts)
+    await db.workouts.bulkPut(exerciseMigration.workouts.filter((w) => changedIds.has(w.id)))
+  }
+  if (exerciseMigration.changed.state) {
+    migrated = exerciseMigration.state
     needsUpdate = true
   }
 
