@@ -2,6 +2,7 @@ import type { Workout, ProgramState, Medal, ExerciseLog, LiftSubstitution, Weigh
 import { LIFTS } from './types'
 import { getTotalReps, didHitRepTarget, getAmrapReps } from './progression'
 import { getIncrement } from './units'
+import { getActiveExercise, performedExerciseId } from './exerciseProgression'
 
 const STREAK_MILESTONES = [5, 10, 25, 50, 100]
 
@@ -19,7 +20,7 @@ export function buildHistoryMap(workouts: Workout[]): Map<string, HistoryRecord>
     for (const ex of w.exercises) {
       const totalReps = getTotalReps(ex)
       if (totalReps === 0) continue
-      const key = `${ex.liftId}:${ex.tier}`
+      const key = `${performedExerciseId(ex)}:${ex.tier}`
       const record = map.get(key) ?? { maxWeight: 0, maxVolume: 0, amrapBests: [] }
       record.maxWeight = Math.max(record.maxWeight, ex.weight)
       record.maxVolume = Math.max(record.maxVolume, ex.weight * totalReps)
@@ -38,14 +39,14 @@ export function detectWeightPR(
   const totalReps = getTotalReps(exercise)
   if (totalReps === 0) return null
 
-  const key = `${exercise.liftId}:${exercise.tier}`
+  const key = `${performedExerciseId(exercise)}:${exercise.tier}`
   const prev = historyMap.get(key)
   const prevMaxWeight = prev?.maxWeight ?? 0
 
   if (exercise.weight > prevMaxWeight) {
     return {
       type: 'weight-pr',
-      liftId: exercise.liftId,
+      liftId: performedExerciseId(exercise),
       tier: exercise.tier,
       value: exercise.weight,
       previousValue: prevMaxWeight || undefined,
@@ -61,7 +62,7 @@ export function detectRepPR(
   const reps = getAmrapReps(exercise)
   if (!reps) return null
 
-  const prev = historyMap.get(`${exercise.liftId}:${exercise.tier}`)
+  const prev = historyMap.get(`${performedExerciseId(exercise)}:${exercise.tier}`)
   const comparable = prev?.amrapBests.filter((b) => b.weight >= exercise.weight) ?? []
   // A first AMRAP at a new top weight is already a weight PR, not a rep PR
   if (comparable.length === 0) return null
@@ -71,7 +72,7 @@ export function detectRepPR(
 
   return {
     type: 'rep-pr',
-    liftId: exercise.liftId,
+    liftId: performedExerciseId(exercise),
     tier: exercise.tier,
     value: reps,
     previousValue: previousBest,
@@ -86,7 +87,7 @@ export function detectVolumePR(
   const totalReps = getTotalReps(exercise)
   if (totalReps === 0) return medals
 
-  const key = `${exercise.liftId}:${exercise.tier}`
+  const key = `${performedExerciseId(exercise)}:${exercise.tier}`
   const prev = historyMap.get(key)
   const prevMaxVolume = prev?.maxVolume ?? 0
   const volume = exercise.weight * totalReps
@@ -94,7 +95,7 @@ export function detectVolumePR(
   if (volume > prevMaxVolume) {
     medals.push({
       type: 'volume-pr',
-      liftId: exercise.liftId,
+      liftId: performedExerciseId(exercise),
       tier: exercise.tier,
       value: volume,
       previousValue: prevMaxVolume || undefined,
@@ -107,7 +108,7 @@ export function detectVolumePR(
     if (amrapSet && amrapSet.reps >= 25) {
       medals.push({
         type: 'amrap-record',
-        liftId: exercise.liftId,
+        liftId: performedExerciseId(exercise),
         tier: exercise.tier,
         value: amrapSet.reps,
       })
@@ -117,73 +118,41 @@ export function detectVolumePR(
   return medals
 }
 
-function getLiftSubstitution(liftId: string, subs?: LiftSubstitution[]): LiftSubstitution | undefined {
-  return subs?.find((s) => s.originalLiftId === liftId)
-}
-
 export function detectStageClearMedal(
   exercise: ExerciseLog,
-  programState: ProgramState,
+  _programState: ProgramState,
   unit: WeightUnit,
   liftSubstitutions?: LiftSubstitution[],
   smallestPlate?: number
 ): Medal | null {
   if (!didHitRepTarget(exercise)) return null
 
-  const tier = exercise.tier
-  const liftId = exercise.liftId
+  const { tier, liftId } = exercise
+  const exerciseId = performedExerciseId(exercise)
+  const t3Style = tier === 'T3' || getActiveExercise(liftId, { liftSubstitutions }).style === 't3'
 
-  if (tier === 'T1' || tier === 'T2') {
-    const sub = getLiftSubstitution(liftId, liftSubstitutions)
-
-    if (sub?.forceT3Progression) {
-      // T3-style progression: check AMRAP >= 25
-      const amrapSet = exercise.sets.find((s) => s.isAmrap)
-      if (!amrapSet || amrapSet.reps < 25) return null
-      const plate = smallestPlate ?? 2.5
-      const currentWeight = tier === 'T1'
-        ? programState.t1[liftId as keyof typeof programState.t1]?.weight
-        : programState.t2[liftId as keyof typeof programState.t2]?.weight
-      if (currentWeight === undefined) return null
-      const newWeight = currentWeight + plate
-      return {
-        type: 'stage-clear',
-        liftId,
-        tier,
-        value: newWeight,
-        previousValue: currentWeight,
-      }
-    }
-
-    // Standard T1/T2 progression
-    const isLower = LIFTS[liftId as keyof typeof LIFTS]?.isLower ?? false
-    const increment = getIncrement(tier, isLower, unit)
-    const newWeight = exercise.weight + increment
-    return {
-      type: 'stage-clear',
-      liftId,
-      tier,
-      value: newWeight,
-      previousValue: exercise.weight,
-    }
-  }
-
-  // T3: AMRAP >= 25 means weight goes up
-  if (tier === 'T3') {
+  if (t3Style) {
     const amrapSet = exercise.sets.find((s) => s.isAmrap)
     if (!amrapSet || amrapSet.reps < 25) return null
     const plate = smallestPlate ?? 2.5
-    const newWeight = exercise.weight + plate
     return {
       type: 'stage-clear',
-      liftId,
+      liftId: exerciseId,
       tier,
-      value: newWeight,
+      value: exercise.weight + plate,
       previousValue: exercise.weight,
     }
   }
 
-  return null
+  const isLower = LIFTS[liftId as keyof typeof LIFTS]?.isLower ?? false
+  const increment = getIncrement(tier, isLower, unit)
+  return {
+    type: 'stage-clear',
+    liftId: exerciseId,
+    tier,
+    value: exercise.weight + increment,
+    previousValue: exercise.weight,
+  }
 }
 
 export function detectStreakMedal(workoutCount: number): Medal | null {
@@ -207,7 +176,7 @@ export function detectMedals(
     const totalReps = getTotalReps(ex)
     if (totalReps === 0) continue
 
-    const key = `${ex.liftId}:${ex.tier}`
+    const key = `${performedExerciseId(ex)}:${ex.tier}`
     const prev = history.get(key)
     const prevMaxWeight = prev?.maxWeight ?? 0
     const prevMaxVolume = prev?.maxVolume ?? 0
@@ -216,7 +185,7 @@ export function detectMedals(
     if (ex.weight > prevMaxWeight) {
       medals.push({
         type: 'weight-pr',
-        liftId: ex.liftId,
+        liftId: performedExerciseId(ex),
         tier: ex.tier,
         value: ex.weight,
         previousValue: prevMaxWeight || undefined,
@@ -226,7 +195,7 @@ export function detectMedals(
     if (volume > prevMaxVolume) {
       medals.push({
         type: 'volume-pr',
-        liftId: ex.liftId,
+        liftId: performedExerciseId(ex),
         tier: ex.tier,
         value: volume,
         previousValue: prevMaxVolume || undefined,
@@ -238,7 +207,7 @@ export function detectMedals(
       if (amrapSet && amrapSet.reps >= 25) {
         medals.push({
           type: 'amrap-record',
-          liftId: ex.liftId,
+          liftId: performedExerciseId(ex),
           tier: ex.tier,
           value: amrapSet.reps,
         })
