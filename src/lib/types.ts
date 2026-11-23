@@ -35,8 +35,9 @@ export interface AdditionalT3Assignment {
   exerciseIds: string[]   // IDs from exercise library
 }
 
+// One tier of a stage-ladder Exercise Progression, keyed by exercise (see ADR 0004)
 export interface LiftState {
-  liftId: LiftName
+  liftId: string
   tier: Tier
   weight: number
   stage: 1 | 2 | 3
@@ -61,7 +62,8 @@ export interface CompletedWarmupSet {
 }
 
 export interface ExerciseLog {
-  liftId: string
+  liftId: string // the program lift whose slot this fills
+  exerciseId?: string // the Performed Exercise; absent only on legacy logs
   tier: Tier
   weight: number
   originalWeight?: number // Set at workout start for trial lift detection
@@ -117,10 +119,13 @@ export interface MaintenanceOverride {
   autoAtSet: number
 }
 
+// Exercise Progressions keyed by exercise id. A main lift replaced by a substitute keeps its
+// own entry dormant, or has none at all. See docs/adr/0004-substitutes-own-their-progression.md
 export interface ProgramState {
-  t1: Record<LiftName, LiftState>
-  t2: Record<LiftName, LiftState>
+  t1: Record<string, LiftState>
+  t2: Record<string, LiftState>
   t3: Record<string, { weight: number }>
+  progressionByExercise?: true // set once legacy slot-keyed progression has been migrated
   nextWorkoutType: RotatingWorkoutType
   workoutCount: number
   lastSuccessWeightBackfilled?: boolean // One-time migration marker

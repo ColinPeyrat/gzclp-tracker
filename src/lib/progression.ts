@@ -183,7 +183,7 @@ export function calculateT3Progression(
 }
 
 export function createInitialLiftState(
-  liftId: LiftName,
+  liftId: string,
   tier: 'T1' | 'T2',
   startingWeight: number
 ): LiftState {
@@ -267,6 +267,7 @@ export function applyT1Reset(currentState: LiftState, new5RM: number, unit: Weig
 // Unified workout progression - calculates new program state after completing a workout
 import type { Workout, ProgramState, LiftSubstitution } from './types'
 import { LIFTS, WORKOUTS } from './types'
+import { getActiveExercise } from './exerciseProgression'
 
 interface ProgressionContext {
   unit: WeightUnit
@@ -286,8 +287,9 @@ function applyT3StyleProgression(
   return result.increased ? result.newWeight : null
 }
 
-function getLiftSubstitution(liftId: string, subs?: LiftSubstitution[]): LiftSubstitution | undefined {
-  return subs?.find((s) => s.originalLiftId === liftId)
+// A T3-style substitute in a T1/T2 slot is logged with the T3 scheme
+function usesT3Scheme(exercise: ExerciseLog): boolean {
+  return exercise.targetReps === getStageConfig('T3', 1).reps
 }
 
 function getIncrement(tier: 'T1' | 'T2', isLower: boolean, unit: WeightUnit): number {
@@ -308,79 +310,28 @@ export function applyWorkoutProgression(
   const newState = { ...programState }
   const smallestPlate = ctx.getSmallestPlate(ctx.plateInventory)
 
-  // T1 progression
-  const t1Exercise = workout.exercises.find((e) => e.tier === 'T1')
-  if (t1Exercise) {
-    const liftId = workoutDef.t1
-    const currentState = programState.t1[liftId]
-    const sub = getLiftSubstitution(liftId, ctx.liftSubstitutions)
+  for (const exercise of workout.exercises) {
+    const exerciseId = exercise.exerciseId ?? getActiveExercise(exercise.liftId, ctx).exerciseId
 
-    if (sub?.forceT3Progression) {
-      const syncedWeight = Math.max(currentState.weight, programState.t2[liftId]?.weight ?? 0)
-      const newWeight = applyT3StyleProgression(syncedWeight, t1Exercise, smallestPlate)
-      const updated: LiftState = {
-        ...currentState,
-        weight: newWeight ?? currentState.weight,
-        lastSuccessWeight: t1Exercise.weight,
+    if (exercise.tier === 'T3' || usesT3Scheme(exercise)) {
+      const currentWeight = newState.t3[exerciseId]?.weight ?? exercise.weight
+      const newWeight = applyT3StyleProgression(currentWeight, exercise, smallestPlate)
+      if (newWeight !== null) {
+        newState.t3 = { ...newState.t3, [exerciseId]: { weight: newWeight } }
       }
-      newState.t1 = { ...newState.t1, [liftId]: updated }
-    } else {
-      const increment = getIncrement('T1', LIFTS[liftId].isLower, ctx.unit)
-      const result = calculateT1Progression(currentState, t1Exercise, increment, ctx.unit)
-      newState.t1 = { ...newState.t1, [liftId]: result.newState }
+      continue
     }
-  }
 
-  // T2 progression
-  const t2Exercise = workout.exercises.find((e) => e.tier === 'T2')
-  if (t2Exercise) {
-    const liftId = workoutDef.t2
-    const currentState = programState.t2[liftId]
-    const sub = getLiftSubstitution(liftId, ctx.liftSubstitutions)
-
-    if (sub?.forceT3Progression) {
-      const syncedWeight = Math.max(currentState.weight, programState.t1[liftId]?.weight ?? 0)
-      const newWeight = applyT3StyleProgression(syncedWeight, t2Exercise, smallestPlate)
-      const updated: LiftState = {
-        ...currentState,
-        weight: newWeight ?? currentState.weight,
-        lastSuccessWeight: t2Exercise.weight,
-      }
-      newState.t2 = { ...newState.t2, [liftId]: updated }
-    } else {
-      const increment = getIncrement('T2', LIFTS[liftId].isLower, ctx.unit)
-      const result = calculateT2Progression(currentState, t2Exercise, increment, ctx.unit)
-      newState.t2 = { ...newState.t2, [liftId]: result.newState }
-    }
-  }
-
-  // Sync forceT3Progression weights between T1 and T2
-  for (const liftId of Object.keys(newState.t1) as LiftName[]) {
-    const sub = getLiftSubstitution(liftId, ctx.liftSubstitutions)
-    if (sub?.forceT3Progression) {
-      const t1Weight = newState.t1[liftId].weight
-      const t2Weight = newState.t2[liftId].weight
-      const syncedWeight = Math.max(t1Weight, t2Weight)
-      const t1Last = newState.t1[liftId].lastSuccessWeight ?? 0
-      const t2Last = newState.t2[liftId].lastSuccessWeight ?? 0
-      const syncedLast = Math.max(t1Last, t2Last) || undefined
-      if (t1Weight !== syncedWeight || newState.t1[liftId].lastSuccessWeight !== syncedLast) {
-        newState.t1 = { ...newState.t1, [liftId]: { ...newState.t1[liftId], weight: syncedWeight, lastSuccessWeight: syncedLast } }
-      }
-      if (t2Weight !== syncedWeight || newState.t2[liftId].lastSuccessWeight !== syncedLast) {
-        newState.t2 = { ...newState.t2, [liftId]: { ...newState.t2[liftId], weight: syncedWeight, lastSuccessWeight: syncedLast } }
-      }
-    }
-  }
-
-  // T3 progression - all T3 exercises
-  for (const t3Exercise of workout.exercises.filter((e) => e.tier === 'T3')) {
-    const t3Id = t3Exercise.liftId
-    const currentWeight = programState.t3[t3Id]?.weight ?? t3Exercise.weight
-    const newWeight = applyT3StyleProgression(currentWeight, t3Exercise, smallestPlate)
-    if (newWeight !== null) {
-      newState.t3 = { ...newState.t3, [t3Id]: { weight: newWeight } }
-    }
+    const tier = exercise.tier
+    const liftId = tier === 'T1' ? workoutDef.t1 : workoutDef.t2
+    const states = tier === 'T1' ? newState.t1 : newState.t2
+    const currentState = states[exerciseId] ?? createInitialLiftState(exerciseId, tier, exercise.weight)
+    const increment = getIncrement(tier, LIFTS[liftId].isLower, ctx.unit)
+    const result = tier === 'T1'
+      ? calculateT1Progression(currentState, exercise, increment, ctx.unit)
+      : calculateT2Progression(currentState, exercise, increment, ctx.unit)
+    if (tier === 'T1') newState.t1 = { ...newState.t1, [exerciseId]: result.newState }
+    else newState.t2 = { ...newState.t2, [exerciseId]: result.newState }
   }
 
   // Advance to next workout
