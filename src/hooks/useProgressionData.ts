@@ -3,6 +3,8 @@ import { db } from '../lib/db'
 import { useEffect } from 'react'
 import type { LiftName } from '../lib/types'
 import { useProgramStore } from '../stores/programStore'
+import { useSettingsStore } from '../stores/settingsStore'
+import { getSlotPrescription } from '../lib/exerciseProgression'
 import { buildLiftProgressions, emptyLiftProgression, T1_LIFTS, type LiftProgression } from '../lib/liftProgressions'
 
 export type { LiftProgression } from '../lib/liftProgressions'
@@ -13,12 +15,14 @@ export function useProgressionData(): {
 } {
   const workouts = useLiveQuery(() => db.workouts.orderBy('date').toArray(), [])
   const { state: program, loaded: programLoaded, load: loadProgram } = useProgramStore()
+  const { settings, loaded: settingsLoaded, load: loadSettings } = useSettingsStore()
 
   useEffect(() => {
     if (!programLoaded) loadProgram()
-  }, [programLoaded, loadProgram])
+    if (!settingsLoaded) loadSettings()
+  }, [programLoaded, loadProgram, settingsLoaded, loadSettings])
 
-  if (workouts === undefined || !programLoaded) {
+  if (workouts === undefined || !programLoaded || !settingsLoaded) {
     const emptyLifts = {} as Record<LiftName, LiftProgression>
     for (const liftId of T1_LIFTS) emptyLifts[liftId] = emptyLiftProgression(liftId)
     return { lifts: emptyLifts, loading: true }
@@ -26,9 +30,9 @@ export function useProgressionData(): {
 
   const programWeights: Partial<Record<LiftName, number>> = {}
   for (const liftId of T1_LIFTS) {
-    const weight = program?.t1[liftId]?.weight
-    if (weight !== undefined) programWeights[liftId] = weight
+    const prescription = program && getSlotPrescription(program, liftId, 'T1', settings)
+    if (prescription) programWeights[liftId] = prescription.weight
   }
 
-  return { lifts: buildLiftProgressions(workouts, programWeights), loading: false }
+  return { lifts: buildLiftProgressions(workouts, programWeights, new Date(), settings), loading: false }
 }

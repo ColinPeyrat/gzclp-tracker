@@ -169,3 +169,21 @@ describe('buildExerciseHistory', () => {
     expect(history.dataPoints).toEqual([])
   })
 })
+
+describe('buildLiftProgressions with a Lift Substitution', () => {
+  it("shows the exercise filling the slot, with that exercise's own history", () => {
+    const ownSquat = session('2026-02-01', 100)
+    const frontSquat = session('2026-03-01', 70)
+    frontSquat.exercises[0].exerciseId = 'front-squat'
+    const settings = {
+      liftSubstitutions: [{ originalLiftId: 'squat', substituteId: 'front-squat' }],
+      exerciseLibrary: [{ id: 'front-squat', name: 'Front Squat' }],
+    }
+
+    const { squat } = buildLiftProgressions([ownSquat, frontSquat], { squat: 72.5 }, NOW, settings)
+
+    expect(squat.liftName).toBe('Front Squat')
+    expect(squat.dataPoints.map((p) => p.weight)).toEqual([70])
+    expect(squat.workingWeight).toBe(72.5)
+  })
+})
