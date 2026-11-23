@@ -22,11 +22,13 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { LIFT_CODES, WORKOUTS, WORKOUT_ORDER, MAINTENANCE_LIFTS, MAINTENANCE_SETS, MAINTENANCE_REPS, getUpcomingWorkoutTypes, type RotatingWorkoutType, type ProgramState, type LiftState, type LiftName, type WeightUnit, type LiftSubstitution, type ExerciseDefinition } from '../lib/types'
 import { estimate5RM, applyT1Reset, getMaintenancePrescription } from '../lib/progression'
 import { getExerciseName } from '../lib/exercises'
+import { getActiveExercise, getActiveT1State } from '../lib/exerciseProgression'
 import { BottomNav } from '../components/ui/BottomNav'
 import { WorkoutPreviewCard } from '../components/home/WorkoutPreviewCard'
 
 interface Pending5RMInfo {
   liftId: LiftName
+  exerciseId: string
   liftState: LiftState
   liftName: string
   bestSetReps: number
@@ -42,14 +44,16 @@ function getPending5RMInfo(
 ): Pending5RMInfo | null {
   if (!state) return null
   const liftId = WORKOUTS[state.nextWorkoutType].t1
-  const liftState = state.t1[liftId]
-  if (!liftState.pending5RMTest) return null
+  const { exerciseId, style } = getActiveExercise(liftId, { liftSubstitutions })
+  const liftState = state.t1[exerciseId]
+  if (style !== 'stage-ladder' || !liftState?.pending5RMTest) return null
 
   const bestSetWeight = liftState.bestSetWeight ?? liftState.weight
   const bestSetReps = liftState.bestSetReps ?? 0
 
   return {
     liftId,
+    exerciseId,
     liftState,
     liftName: getExerciseName(liftId, 'T1', liftSubstitutions, exerciseLibrary),
     bestSetReps,
@@ -79,7 +83,7 @@ export function Home() {
     const newLiftState = applyT1Reset(currentPending.liftState, new5RM, settings.weightUnit)
     const newProgramState = {
       ...state,
-      t1: { ...state.t1, [currentPending.liftId]: newLiftState },
+      t1: { ...state.t1, [currentPending.exerciseId]: newLiftState },
     }
     await saveProgram(newProgramState)
     setManual5RM('')
@@ -198,7 +202,7 @@ export function Home() {
             <div className="font-medium">Maintenance Day</div>
             <div className="truncate text-sm text-muted-foreground tabular-nums">
               <span className="font-mono text-xs">{MAINTENANCE_SETS}×{MAINTENANCE_REPS}</span> ·{' '}
-              {MAINTENANCE_LIFTS.map((id) => `${LIFT_CODES[id]} ${getMaintenancePrescription(state.t1[id], unit, settings.maintenanceOverrides?.[id]).weight}`).join(' · ')} {unit}
+              {MAINTENANCE_LIFTS.map((id) => `${LIFT_CODES[id]} ${getMaintenancePrescription(getActiveT1State(state, id, settings), unit, settings.maintenanceOverrides?.[id]).weight}`).join(' · ')} {unit}
             </div>
           </div>
           <ChevronRight className="size-5 text-muted-foreground" />
