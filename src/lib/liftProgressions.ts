@@ -1,4 +1,6 @@
-import type { LiftName, Tier, Workout } from './types'
+import type { LiftName, Tier, UserSettings, Workout } from './types'
+import { getActiveExercise, performedExerciseId } from './exerciseProgression'
+import { getExerciseDisplayName } from './exercises'
 import { calculateProjection, getLiftDisplayName, type LiftDataPoint } from './projections'
 
 export interface TestPoint {
@@ -38,14 +40,14 @@ export interface LiftProgression extends ExerciseHistory {
 
 export const T1_LIFTS: LiftName[] = ['squat', 'bench', 'deadlift', 'ohp']
 
-function extractLiftData(workouts: Workout[], liftId: string, tier: Tier) {
+function extractLiftData(workouts: Workout[], exerciseId: string, tier: Tier) {
   const dataPoints: LiftDataPoint[] = []
   const sessions: SessionEntry[] = []
   const tests: TestPoint[] = []
   const rotating: { date: string; weight: number }[] = []
 
   for (const workout of workouts) {
-    const exercise = workout.exercises.find((ex) => ex.liftId === liftId && ex.tier === tier)
+    const exercise = workout.exercises.find((ex) => performedExerciseId(ex) === exerciseId && ex.tier === tier)
     if (!exercise) continue
 
     if (workout.type === 'TD') {
@@ -106,7 +108,8 @@ export function emptyLiftProgression(liftId: LiftName): LiftProgression {
 export function buildLiftProgressions(
   workouts: Workout[],
   programWeights: Partial<Record<LiftName, number>> = {},
-  now = new Date()
+  now = new Date(),
+  settings: Pick<UserSettings, 'liftSubstitutions' | 'exerciseLibrary'> = {}
 ): Record<LiftName, LiftProgression> {
   const completed = completedInOrder(workouts)
 
@@ -116,7 +119,9 @@ export function buildLiftProgressions(
 
   const lifts = {} as Record<LiftName, LiftProgression>
   for (const liftId of T1_LIFTS) {
-    const { dataPoints, sessions, tests, rotating } = extractLiftData(completed, liftId, 'T1')
+    // Each card follows the exercise filling the slot; dormant exercises' history isn't shown
+    const { exerciseId } = getActiveExercise(liftId, settings)
+    const { dataPoints, sessions, tests, rotating } = extractLiftData(completed, exerciseId, 'T1')
     const startWeight = dataPoints[0]?.weight ?? 0
     const currentWeight = dataPoints[dataPoints.length - 1]?.weight ?? 0
     const totalGain = currentWeight - startWeight
@@ -131,7 +136,7 @@ export function buildLiftProgressions(
 
     lifts[liftId] = {
       liftId,
-      liftName: getLiftDisplayName(liftId),
+      liftName: exerciseId === liftId ? getLiftDisplayName(liftId) : getExerciseDisplayName(exerciseId, settings.exerciseLibrary),
       dataPoints,
       sessions,
       tests,
