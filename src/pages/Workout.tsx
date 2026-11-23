@@ -32,7 +32,7 @@ import { applyWorkoutProgression } from '../lib/progression'
 import { buildHistoryMap, detectWeightPR, detectVolumePR, detectRepPR, detectStageClearMedal, detectStreakMedal } from '../lib/medals'
 import { getSmallestPlate } from '../lib/plates'
 import { vibrate } from '../lib/haptics'
-import { getLiftSubstitution, getExerciseName, isDumbbellLift } from '../lib/exercises'
+import { getLiftSubstitution, getLoggedExerciseName, isDumbbellLift } from '../lib/exercises'
 import { useMedalToastStore } from '../stores/medalToastStore'
 import type { Medal, Workout as WorkoutType } from '../lib/types'
 import { getWorkoutLabel } from '../lib/types'
@@ -532,7 +532,7 @@ export function Workout() {
 
       {showWarmupModal && (
         <WarmupModal
-          exerciseName={getExerciseName(currentExercise.liftId, currentExercise.tier, settings.liftSubstitutions, settings.exerciseLibrary)}
+          exerciseName={getLoggedExerciseName(currentExercise, settings.exerciseLibrary)}
           workWeight={currentExercise.weight}
           barWeight={currentIsDumbbell ? settings.dumbbellHandleWeight : settings.barWeight}
           isDumbbell={currentIsDumbbell}

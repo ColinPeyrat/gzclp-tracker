@@ -105,6 +105,14 @@ export function getExerciseDisplayName(
   return exerciseId
 }
 
+// History is named after the Performed Exercise, never re-resolved through current substitutions
+export function getLoggedExerciseName(
+  log: Pick<ExerciseLog, 'liftId' | 'exerciseId'>,
+  exerciseLibrary?: ExerciseDefinition[]
+): string {
+  return getExerciseDisplayName(log.exerciseId ?? log.liftId, exerciseLibrary)
+}
+
 export function getStageFromConfig(exercise: ExerciseLog): 1 | 2 | 3 {
   const { tier, targetSets, targetReps } = exercise
 

@@ -10,7 +10,7 @@ import { LIFTS, getWorkoutLabel } from '../../lib/types'
 import { getTotalReps, getTargetTotalReps, didHitRepTarget, getStageConfig } from '../../lib/progression'
 import { getIncrement, UNIT_CONFIG } from '../../lib/units'
 import { getSmallestPlate } from '../../lib/plates'
-import { getExerciseName, getLiftSubstitution, getStageFromConfig } from '../../lib/exercises'
+import { getExerciseDisplayName, getLoggedExerciseName, getLiftSubstitution, getStageFromConfig } from '../../lib/exercises'
 
 interface WorkoutDetailProps {
   workout: Workout
@@ -127,10 +127,9 @@ const MEDAL_LABELS: Record<MedalType, string> = {
   'rep-pr': 'Rep PR',
 }
 
-function MedalsSection({ medals, unit, liftSubstitutions, exerciseLibrary }: {
+function MedalsSection({ medals, unit, exerciseLibrary }: {
   medals: Medal[]
   unit: WeightUnit
-  liftSubstitutions?: LiftSubstitution[]
   exerciseLibrary?: ExerciseDefinition[]
 }) {
   return (
@@ -141,7 +140,7 @@ function MedalsSection({ medals, unit, liftSubstitutions, exerciseLibrary }: {
           const Icon = MEDAL_ICONS[medal.type]
           const label = medal.type === 'streak' ? `${medal.value} Workouts` : MEDAL_LABELS[medal.type]
           const liftName = medal.liftId
-            ? getExerciseName(medal.liftId, medal.tier ?? 'T1', liftSubstitutions, exerciseLibrary)
+            ? getExerciseDisplayName(medal.liftId, exerciseLibrary)
             : null
           const valueUnit = medal.type === 'rep-pr'
             ? 'reps'
@@ -226,7 +225,7 @@ export function WorkoutDetail({ workout, unit, barWeight, plateInventory, liftSu
 
       <main className="flex-1 space-y-5 px-4">
         {workout.medals && workout.medals.length > 0 && (
-          <MedalsSection medals={workout.medals} unit={unit} liftSubstitutions={liftSubstitutions} exerciseLibrary={exerciseLibrary} />
+          <MedalsSection medals={workout.medals} unit={unit} exerciseLibrary={exerciseLibrary} />
         )}
         {workout.exercises.map((exercise, i) => (
           <Card key={i}>
@@ -235,7 +234,7 @@ export function WorkoutDetail({ workout, unit, barWeight, plateInventory, liftSu
                 <TierBadge tier={exercise.tier} />
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate font-medium">
-                    {getExerciseName(exercise.liftId, exercise.tier, liftSubstitutions, exerciseLibrary)}
+                    {getLoggedExerciseName(exercise, exerciseLibrary)}
                   </h3>
                   {!isTestDay && (
                     <div className="font-mono text-xs text-muted-foreground">

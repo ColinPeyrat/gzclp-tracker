@@ -3,9 +3,9 @@ import { cn } from '@/lib/utils'
 import { Trophy, Flame, Zap, Target, TrendingUp, Repeat } from 'lucide-react'
 import { useMedalToastStore } from '../../stores/medalToastStore'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { getExerciseName } from '../../lib/exercises'
+import { getExerciseDisplayName } from '../../lib/exercises'
 import { vibrateSuccess } from '../../lib/haptics'
-import type { Medal, MedalType, LiftSubstitution, ExerciseDefinition } from '../../lib/types'
+import type { Medal, MedalType, ExerciseDefinition } from '../../lib/types'
 
 const MEDAL_CONFIG: Record<MedalType, { icon: typeof Trophy; label: string }> = {
   'weight-pr': { icon: Trophy, label: 'Weight PR' },
@@ -25,11 +25,10 @@ function getMedalLabel(medal: Medal): string {
 function getMedalDetail(
   medal: Medal,
   unit: string,
-  liftSubstitutions?: LiftSubstitution[],
   exerciseLibrary?: ExerciseDefinition[]
 ): string | null {
   if (!medal.liftId) return null
-  const name = getExerciseName(medal.liftId, medal.tier ?? 'T1', liftSubstitutions, exerciseLibrary)
+  const name = getExerciseDisplayName(medal.liftId, exerciseLibrary)
   const tierLabel = medal.tier ? ` (${medal.tier})` : ''
   if (medal.type === 'weight-pr' || medal.type === 'stage-clear') {
     return `${name}${tierLabel}: ${medal.value} ${unit}`
@@ -75,7 +74,7 @@ function MedalCard({ medal, onDismiss }: { medal: VisibleMedal; onDismiss: (id: 
   const config = MEDAL_CONFIG[medal.medal.type]
   const Icon = config.icon
   const label = getMedalLabel(medal.medal)
-  const detail = getMedalDetail(medal.medal, settings.weightUnit, settings.liftSubstitutions, settings.exerciseLibrary)
+  const detail = getMedalDetail(medal.medal, settings.weightUnit, settings.exerciseLibrary)
 
   return (
     <div
