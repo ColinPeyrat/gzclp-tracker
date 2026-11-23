@@ -25,9 +25,17 @@ import { useProgramStore } from '../stores/programStore'
 import { db, DEFAULT_EXERCISE_LIBRARY } from '../lib/db'
 import { UNIT_CONFIG, getDefaultPlateInventory } from '../lib/units'
 import { BottomNav } from '../components/ui/BottomNav'
-import { LIFTS, T3_EXERCISES, WORKOUTS, WORKOUT_ORDER, MAINTENANCE_LIFTS, MAINTENANCE_SETS, MAINTENANCE_REPS, type ExerciseDefinition, type LiftSubstitution, type RotatingWorkoutType, type LiftName } from '../lib/types'
+import { LIFTS, T3_EXERCISES, WORKOUTS, WORKOUT_ORDER, MAINTENANCE_LIFTS, MAINTENANCE_SETS, MAINTENANCE_REPS, type ExerciseDefinition, type RotatingWorkoutType, type LiftName } from '../lib/types'
 import { getMaintenanceWeight, getMaintenancePrescription } from '../lib/progression'
 import { getExerciseDisplayName } from '../lib/exercises'
+import {
+  addSubstitution,
+  removeSubstitution,
+  getSubstitutionWeightPrompt,
+  getRemovalWeightPrompt,
+  getAvailableSubstitutes,
+  getActiveT1State,
+} from '../lib/exerciseProgression'
 import { useNavigate } from 'react-router-dom'
 import { startReturnToProgression, getLiftsToTest, getStageLadderLifts } from '../lib/returnToProgression'
 
@@ -105,6 +113,8 @@ export function Settings() {
   const [selectedSubstituteId, setSelectedSubstituteId] = useState('')
   const [substituteForceT3, setSubstituteForceT3] = useState(false)
   const [substituteStartingWeight, setSubstituteStartingWeight] = useState('')
+  const [removingSubstitutionFor, setRemovingSubstitutionFor] = useState<string | null>(null)
+  const [resumeWeightInput, setResumeWeightInput] = useState('')
 
   // Additional T3s state
   const [showAssignT3Modal, setShowAssignT3Modal] = useState(false)
@@ -140,7 +150,7 @@ export function Settings() {
       // Snapshot the computed weight so later drift can be detected
       overrides[liftId] = {
         weight: parsed,
-        autoAtSet: getMaintenanceWeight(programState.t1[liftId], settings.weightUnit),
+        autoAtSet: getMaintenanceWeight(getActiveT1State(programState, liftId, settings), settings.weightUnit),
       }
     }
 
@@ -243,12 +253,14 @@ export function Settings() {
   }
 
   const handleRemoveExerciseFromLibrary = (exerciseId: string) => {
+    // Removing a substitution asks what weight to resume the lift at, so it has to happen first
+    if (settings.liftSubstitutions?.some((s) => s.substituteId === exerciseId)) {
+      alert('This exercise is substituting for a lift. Remove the substitution first.')
+      return
+    }
+
     const existing = settings.exerciseLibrary ?? DEFAULT_EXERCISE_LIBRARY
     update({ exerciseLibrary: existing.filter((e) => e.id !== exerciseId) })
-
-    // Also remove any substitutions using this exercise
-    const existingSubs = settings.liftSubstitutions ?? []
-    update({ liftSubstitutions: existingSubs.filter((s) => s.substituteId !== exerciseId) })
 
     // Also remove from all additional T3 assignments
     const existingAssignments = settings.additionalT3s ?? []
@@ -261,56 +273,54 @@ export function Settings() {
   }
 
   // Lift Substitution handlers
-  const handleAddSubstitution = async () => {
-    if (!selectedOriginalLift || !selectedSubstituteId) return
+  const parsedSubstituteWeight = parseFloat(substituteStartingWeight)
+  const substituteWeight = parsedSubstituteWeight > 0 ? parsedSubstituteWeight : undefined
+  const substituteWeightPrompt = programState && selectedOriginalLift && selectedSubstituteId
+    ? getSubstitutionWeightPrompt(programState, selectedOriginalLift, selectedSubstituteId, substituteForceT3)
+    : undefined
 
-    const startingWeight = substituteStartingWeight ? parseFloat(substituteStartingWeight) : undefined
-    const newSub: LiftSubstitution = {
+  const prefillSubstituteWeight = (substituteId: string, forceT3: boolean) => {
+    if (!programState) return
+    const { prefill } = getSubstitutionWeightPrompt(programState, selectedOriginalLift, substituteId, forceT3)
+    setSubstituteStartingWeight(prefill?.toString() ?? '')
+  }
+
+  const handleAddSubstitution = async () => {
+    if (!selectedOriginalLift || !selectedSubstituteId || !programState) return
+    if (substituteWeightPrompt?.required && substituteWeight === undefined) return
+
+    const change = addSubstitution(programState, settings, {
       originalLiftId: selectedOriginalLift,
       substituteId: selectedSubstituteId,
-      forceT3Progression: substituteForceT3 || undefined,
-    }
-
-    const existing = settings.liftSubstitutions ?? []
-    // Remove any existing substitution for this original lift
-    const filtered = existing.filter((s) => s.originalLiftId !== selectedOriginalLift)
-    update({ liftSubstitutions: [...filtered, newSub] })
-
-    // Update program state with starting weight if provided
-    if (startingWeight && startingWeight > 0 && programState) {
-      const isMainLift = selectedOriginalLift in LIFTS
-
-      if (isMainLift) {
-        const liftId = selectedOriginalLift as keyof typeof LIFTS
-        await saveProgram({
-          ...programState,
-          t1: {
-            ...programState.t1,
-            [liftId]: { ...programState.t1[liftId], weight: startingWeight },
-          },
-          t2: {
-            ...programState.t2,
-            [liftId]: { ...programState.t2[liftId], weight: Math.round(startingWeight * 0.6) },
-          },
-        })
-      } else {
-        // T3 exercise
-        await saveProgram({
-          ...programState,
-          t3: {
-            ...programState.t3,
-            [selectedOriginalLift]: { weight: startingWeight },
-          },
-        })
-      }
-    }
+      forceT3Progression: substituteForceT3,
+      startingWeight: substituteWeight,
+    })
+    await update(change.settings)
+    await saveProgram(change.state)
 
     resetSubstitutionModal()
   }
 
-  const handleRemoveSubstitution = (originalLiftId: string) => {
-    const existing = settings.liftSubstitutions ?? []
-    update({ liftSubstitutions: existing.filter((s) => s.originalLiftId !== originalLiftId) })
+  const parsedResumeWeight = parseFloat(resumeWeightInput)
+  const resumeWeight = parsedResumeWeight > 0 ? parsedResumeWeight : undefined
+  const removalPrompt = programState && removingSubstitutionFor
+    ? getRemovalWeightPrompt(programState, removingSubstitutionFor)
+    : undefined
+
+  const startRemovingSubstitution = (originalLiftId: string) => {
+    if (!programState) return
+    setRemovingSubstitutionFor(originalLiftId)
+    setResumeWeightInput(getRemovalWeightPrompt(programState, originalLiftId).prefill?.toString() ?? '')
+  }
+
+  const handleRemoveSubstitution = async () => {
+    if (!removingSubstitutionFor || !programState) return
+    if (removalPrompt?.required && resumeWeight === undefined) return
+
+    const change = removeSubstitution(programState, settings, removingSubstitutionFor, resumeWeight)
+    await update(change.settings)
+    await saveProgram(change.state)
+    setRemovingSubstitutionFor(null)
   }
 
   const resetSubstitutionModal = () => {
@@ -384,8 +394,9 @@ export function Settings() {
   const liftSubstitutions = settings.liftSubstitutions ?? []
   const additionalT3s = settings.additionalT3s ?? []
 
-  // Get exercises available for substitution (not already substituted)
-  const substitutedLiftIds = new Set(liftSubstitutions.map((s) => s.originalLiftId))
+  const availableSubstitutes = selectedOriginalLift
+    ? getAvailableSubstitutes(exerciseLibrary, liftSubstitutions, selectedOriginalLift)
+    : []
   const dumbbellLifts = settings.dumbbellLifts ?? []
 
   const toggleDumbbellLift = (liftId: LiftName, enabled: boolean) => {
@@ -594,7 +605,7 @@ export function Settings() {
                       size="icon"
                       className="text-muted-foreground hover:text-destructive"
                       aria-label={`Remove substitution for ${getOriginalLiftName(sub.originalLiftId)}`}
-                      onClick={() => handleRemoveSubstitution(sub.originalLiftId)}
+                      onClick={() => startRemovingSubstitution(sub.originalLiftId)}
                     >
                       <X />
                     </Button>
@@ -676,7 +687,7 @@ export function Settings() {
             <SettingsList>
               {MAINTENANCE_LIFTS.map((liftId) => {
                 const prescription = getMaintenancePrescription(
-                  programState.t1[liftId],
+                  getActiveT1State(programState, liftId, settings),
                   settings.weightUnit,
                   settings.maintenanceOverrides?.[liftId]
                 )
@@ -913,7 +924,9 @@ export function Settings() {
 
           {substitutionStep === 'select-original' ? (
             <div className="space-y-1.5">
-              {REPLACEABLE_LIFTS.filter((lift) => !substitutedLiftIds.has(lift.id)).map((lift) => (
+              {REPLACEABLE_LIFTS.map((lift) => {
+                const current = liftSubstitutions.find((s) => s.originalLiftId === lift.id)
+                return (
                 <Button
                   key={lift.id}
                   variant="secondary"
@@ -923,13 +936,18 @@ export function Settings() {
                     setSubstitutionStep('select-substitute')
                   }}
                 >
-                  <span className="flex-1 font-medium">{lift.name}</span>
+                  <span className="flex-1">
+                    <span className="block font-medium">{lift.name}</span>
+                    {current && (
+                      <span className="block text-xs text-muted-foreground">
+                        Now {getExerciseDisplayName(current.substituteId, settings.exerciseLibrary)}
+                      </span>
+                    )}
+                  </span>
                   <span className="font-mono text-xs text-muted-foreground">{lift.tier}</span>
                 </Button>
-              ))}
-              {REPLACEABLE_LIFTS.filter((lift) => !substitutedLiftIds.has(lift.id)).length === 0 && (
-                <p className="text-sm text-muted-foreground">All lifts have been substituted.</p>
-              )}
+                )
+              })}
             </div>
           ) : (
             <div className="space-y-4">
@@ -951,19 +969,24 @@ export function Settings() {
               {!selectedSubstituteId ? (
                 <div className="space-y-1.5">
                   <p className="text-sm text-muted-foreground">Select substitute from library:</p>
-                  {exerciseLibrary.map((exercise) => (
+                  {availableSubstitutes.map((exercise) => (
                     <Button
                       key={exercise.id}
                       variant="secondary"
                       className={LIST_BUTTON}
-                      onClick={() => setSelectedSubstituteId(exercise.id)}
+                      onClick={() => {
+                        setSelectedSubstituteId(exercise.id)
+                        prefillSubstituteWeight(exercise.id, substituteForceT3)
+                      }}
                     >
                       <span className="flex-1 font-medium">{exercise.name}</span>
                       {exercise.isDumbbell && <DumbbellBadge />}
                     </Button>
                   ))}
-                  {exerciseLibrary.length === 0 && (
-                    <p className="text-sm text-muted-foreground">No exercises in library. Add exercises first.</p>
+                  {availableSubstitutes.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      No exercises available. Add exercises to your library; each can substitute for one lift at a time.
+                    </p>
                   )}
                   <Button
                     variant="ghost"
@@ -981,7 +1004,10 @@ export function Settings() {
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="substitute-weight">
-                      Starting weight <span className="font-normal text-muted-foreground">(optional)</span>
+                      Starting weight
+                      {!substituteWeightPrompt?.required && (
+                        <span className="font-normal text-muted-foreground"> (optional)</span>
+                      )}
                     </Label>
                     <div className="flex items-center gap-2">
                       <Input
@@ -990,7 +1016,7 @@ export function Settings() {
                         inputMode="decimal"
                         value={substituteStartingWeight}
                         onChange={(e) => setSubstituteStartingWeight(e.target.value)}
-                        placeholder="Leave empty to use current"
+                        placeholder={substituteWeightPrompt?.required ? 'Required' : 'Leave empty to resume'}
                         className="h-11 tabular-nums"
                         step={unit === 'kg' ? 2.5 : 5}
                         min={0}
@@ -1007,7 +1033,14 @@ export function Settings() {
                           Use 3×15+ with AMRAP progression instead of normal tier stages.
                         </span>
                       </Label>
-                      <Switch id="forceT3" checked={substituteForceT3} onCheckedChange={setSubstituteForceT3} />
+                      <Switch
+                        id="forceT3"
+                        checked={substituteForceT3}
+                        onCheckedChange={(checked) => {
+                          setSubstituteForceT3(checked)
+                          prefillSubstituteWeight(selectedSubstituteId, checked)
+                        }}
+                      />
                     </div>
                   )}
 
@@ -1015,7 +1048,11 @@ export function Settings() {
                     <Button variant="secondary" size="lg" onClick={() => setSelectedSubstituteId('')}>
                       Back
                     </Button>
-                    <Button size="lg" onClick={handleAddSubstitution}>
+                    <Button
+                      size="lg"
+                      onClick={handleAddSubstitution}
+                      disabled={substituteWeightPrompt?.required && substituteWeight === undefined}
+                    >
                       Add Substitution
                     </Button>
                   </div>
@@ -1024,6 +1061,53 @@ export function Settings() {
             </div>
           )}
         </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!removingSubstitutionFor} onOpenChange={(open) => !open && setRemovingSubstitutionFor(null)}>
+        {removingSubstitutionFor && (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Remove substitution</DialogTitle>
+              <DialogDescription>
+                {getExerciseDisplayName(
+                  liftSubstitutions.find((s) => s.originalLiftId === removingSubstitutionFor)?.substituteId ?? '',
+                  settings.exerciseLibrary
+                )}{' '}
+                keeps its progression for later.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="resume-weight">Resume {getOriginalLiftName(removingSubstitutionFor)} at</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="resume-weight"
+                  type="number"
+                  inputMode="decimal"
+                  value={resumeWeightInput}
+                  onChange={(e) => setResumeWeightInput(e.target.value)}
+                  placeholder="Required"
+                  className="h-11 tabular-nums"
+                  step={unit === 'kg' ? 2.5 : 5}
+                  min={0}
+                />
+                <span className="w-7 text-xs text-muted-foreground">{unit}</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" size="lg" onClick={() => setRemovingSubstitutionFor(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="lg"
+                onClick={handleRemoveSubstitution}
+                disabled={removalPrompt?.required && resumeWeight === undefined}
+              >
+                Remove
+              </Button>
+            </div>
+          </DialogContent>
+        )}
       </Dialog>
 
       <Dialog
