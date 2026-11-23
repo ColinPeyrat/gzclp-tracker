@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getExerciseName, getLiftSubstitution, getExerciseFromLibrary, isDumbbellExercise, TIER_COLORS, getStageFromConfig } from './exercises'
+import { getExerciseName, getLiftSubstitution, getExerciseFromLibrary, isDumbbellExercise, TIER_COLORS, getStageFromConfig, getLoggedExerciseName } from './exercises'
 import type { ExerciseLog, LiftSubstitution, ExerciseDefinition } from './types'
 
 function makeExercise(overrides: Partial<ExerciseLog>): ExerciseLog {
@@ -326,5 +326,18 @@ describe('isDumbbellExercise with exerciseLibrary', () => {
   it('handles empty exerciseLibrary', () => {
     expect(isDumbbellExercise('bicep-curls', undefined, [])).toBe(false)
     expect(isDumbbellExercise('dumbbell-row', undefined, [])).toBe(true)
+  })
+})
+
+describe('getLoggedExerciseName', () => {
+  const library = [{ id: 'landmine-press', name: 'Landmine Press' }]
+
+  it("names a log after its Performed Exercise, whatever today's substitutions are", () => {
+    const log = { liftId: 'ohp', exerciseId: 'landmine-press' }
+    expect(getLoggedExerciseName(log, library)).toBe('Landmine Press')
+  })
+
+  it('names an unsubstituted log after the program lift', () => {
+    expect(getLoggedExerciseName({ liftId: 'ohp', exerciseId: 'ohp' }, library)).toBe('Overhead Press')
   })
 })

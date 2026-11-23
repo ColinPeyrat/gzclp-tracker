@@ -7,7 +7,7 @@ import type { ExerciseLog, WeightUnit, LiftSubstitution, ExerciseDefinition } fr
 import { SetLogger } from './SetLogger'
 import { PlateDisplay } from '../plates/PlateDisplay'
 import { WeightEditModal } from '../plates/WeightEditModal'
-import { getExerciseName, isDumbbellExercise } from '../../lib/exercises'
+import { getLoggedExerciseName, isDumbbellExercise } from '../../lib/exercises'
 import { isTrialWeight } from '../../lib/progression'
 
 interface ExerciseCardProps {
@@ -38,7 +38,7 @@ export function ExerciseCard({
   onShowHistory,
 }: ExerciseCardProps) {
   const [isWeightModalOpen, setIsWeightModalOpen] = useState(false)
-  const exerciseName = getExerciseName(exercise.liftId, exercise.tier, liftSubstitutions, exerciseLibrary)
+  const exerciseName = getLoggedExerciseName(exercise, exerciseLibrary)
   const isDumbbell = isDumbbellProp ?? isDumbbellExercise(exercise.liftId, liftSubstitutions, exerciseLibrary)
   const showPlates = exercise.tier !== 'T3' || isDumbbell
   const effectiveBarWeight = isDumbbell ? dumbbellHandleWeight : barWeight

@@ -1,6 +1,6 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { Workout, WeightUnit, LiftSubstitution, ExerciseDefinition } from '../../lib/types'
-import { getExerciseName } from '../../lib/exercises'
+import { getExerciseDisplayName } from '../../lib/exercises'
 import { calculateWorkoutStats } from '../../lib/workoutStats'
 
 interface WorkoutStatsModalProps {
@@ -38,7 +38,7 @@ export function WorkoutStatsModal({ workout, unit, barWeight, plateInventory, li
     plateInventory,
     unit,
     liftSubstitutions,
-    (liftId, tier) => getExerciseName(liftId, tier, liftSubstitutions, exerciseLibrary),
+    (exerciseId) => getExerciseDisplayName(exerciseId, exerciseLibrary),
     exerciseLibrary
   )
 

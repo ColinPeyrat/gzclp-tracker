@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { ChevronRight, Trophy } from 'lucide-react'
-import type { Workout, WeightUnit, LiftSubstitution, ExerciseDefinition, RotatingWorkoutType, LiftName } from '../../lib/types'
+import type { Workout, ExerciseLog, WeightUnit, LiftSubstitution, ExerciseDefinition, RotatingWorkoutType, LiftName } from '../../lib/types'
 import { LIFT_CODES, WORKOUTS, getWorkoutLabel } from '../../lib/types'
 import { formatWorkoutDate } from '../../hooks/useWorkoutHistory'
-import { getExerciseName } from '../../lib/exercises'
+import { getExerciseName, getExerciseDisplayName, getLoggedExerciseName } from '../../lib/exercises'
 import { getLiftStatus, getT3Labels, type LiftStatus } from '../../lib/workoutStatus'
 
 interface WorkoutCardProps {
@@ -24,19 +24,18 @@ export function WorkoutCard({ workout, unit, liftSubstitutions, exerciseLibrary,
   const isMaintenance = workout.type === 'MN'
   const isTestDay = workout.type === 'TD'
   const medalCount = workout.medals?.length ?? 0
-  const liftLabel = (liftId: string) => {
-    const code = LIFT_CODES[liftId as LiftName]
-    const name = getExerciseName(liftId, 'T1', liftSubstitutions, exerciseLibrary)
-    return code && name === getExerciseName(liftId, 'T1') ? code : name
+  const liftLabel = (ex: ExerciseLog) => {
+    const exerciseId = ex.exerciseId ?? ex.liftId
+    return LIFT_CODES[exerciseId as LiftName] ?? getExerciseDisplayName(exerciseId, exerciseLibrary)
   }
 
   let summary: ReactNode
   if (isTestDay) {
-    summary = `5RM · ${workout.exercises.map((ex) => `${liftLabel(ex.liftId)} ${ex.fiveRepMax ?? '—'}`).join(' · ')} ${unit}`
+    summary = `5RM · ${workout.exercises.map((ex) => `${liftLabel(ex)} ${ex.fiveRepMax ?? '—'}`).join(' · ')} ${unit}`
   } else if (isMaintenance) {
     const first = workout.exercises[0]
     const scheme = first ? `${first.targetSets}×${first.targetReps} · ` : ''
-    summary = `${scheme}${workout.exercises.map((ex) => `${liftLabel(ex.liftId)} ${ex.weight}`).join(' · ')} ${unit}`
+    summary = `${scheme}${workout.exercises.map((ex) => `${liftLabel(ex)} ${ex.weight}`).join(' · ')} ${unit}`
   } else {
     const workoutDef = WORKOUTS[workout.type as RotatingWorkoutType]
     const t1Exercise = workout.exercises.find((e) => e.tier === 'T1')
@@ -51,7 +50,7 @@ export function WorkoutCard({ workout, unit, liftSubstitutions, exerciseLibrary,
     summary = (
       <>
         <span className="truncate">
-          {getExerciseName(workoutDef.t1, 'T1', liftSubstitutions, exerciseLibrary)} {t1Exercise?.weight ?? '?'} {unit}
+          {t1Exercise ? getLoggedExerciseName(t1Exercise, exerciseLibrary) : getExerciseName(workoutDef.t1, 'T1', liftSubstitutions, exerciseLibrary)} {t1Exercise?.weight ?? '?'} {unit}
         </span>
         <span className="flex shrink-0 gap-1.5 font-mono text-xs">
           {statuses.map(({ label, status }) => (

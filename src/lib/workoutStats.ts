@@ -31,7 +31,7 @@ export function calculateWorkoutStats(
 
   for (const exercise of workout.exercises) {
     const exerciseName = getExerciseNameFn
-      ? getExerciseNameFn(exercise.liftId, exercise.tier)
+      ? getExerciseNameFn(exercise.exerciseId ?? exercise.liftId, exercise.tier)
       : exercise.liftId
 
     // Saved flag first: current settings may have switched equipment since this workout
