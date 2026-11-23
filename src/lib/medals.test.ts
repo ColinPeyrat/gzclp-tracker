@@ -30,7 +30,7 @@ function makeWorkout(overrides: Partial<Workout> = {}): Workout {
 
 function baseProgramState(): ProgramState {
   const makeLift = (liftId: string, tier: 'T1' | 'T2', weight: number) => ({
-    liftId: liftId as any,
+    liftId,
     tier,
     weight,
     stage: 1 as const,
