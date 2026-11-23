@@ -26,6 +26,7 @@ import { PlateDisplay } from '../components/plates/PlateDisplay'
 import { db } from '../lib/db'
 import { vibrate } from '../lib/haptics'
 import { getExerciseName, isDumbbellLift } from '../lib/exercises'
+import { getActiveExercise } from '../lib/exerciseProgression'
 import {
   TEST_REPS,
   getLiftsToTest,
@@ -101,6 +102,7 @@ export function TestDay() {
       if (fiveRepMax !== undefined) results[lift.liftId] = fiveRepMax
       exercises.push({
         liftId: lift.liftId,
+        exerciseId: getActiveExercise(lift.liftId, settings).exerciseId,
         tier: 'T1',
         weight: fiveRepMax ?? Math.max(...lift.attempts.map((a) => a.weight)),
         targetSets: lift.attempts.length,
@@ -119,7 +121,7 @@ export function TestDay() {
     }
 
     const history = await db.workouts.toArray()
-    const medals = detect5RMPRs(results, history)
+    const medals = detect5RMPRs(results, history, settings)
     if (medals.length > 0) useMedalToastStore.getState().addMedals(medals)
 
     const workout: Workout = {

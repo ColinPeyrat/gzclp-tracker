@@ -1,6 +1,7 @@
 import type { RotatingWorkoutType, ProgramState, UserSettings } from '@/lib/types'
 import { WORKOUTS } from '@/lib/types'
-import { getExerciseName, getEffectiveStageConfig, getT3IdsForWorkout, getLiftSubstitution, isDumbbellLift } from '@/lib/exercises'
+import { getExerciseName, getEffectiveStageConfig, getT3IdsForWorkout, isDumbbellLift } from '@/lib/exercises'
+import { getActiveExercise, getSlotPrescription } from '@/lib/exerciseProgression'
 import { TierBadge } from '@/components/ui/tier-badge'
 
 interface WorkoutPreviewCardProps {
@@ -22,35 +23,17 @@ function getExerciseRows(workoutType: RotatingWorkoutType, state: ProgramState, 
   const workout = WORKOUTS[workoutType]
   const rows: ExerciseRow[] = []
 
-  // T1
-  const t1State = state.t1[workout.t1]
-  const t1Config = getEffectiveStageConfig('T1', t1State.stage, workout.t1, settings.liftSubstitutions)
-  const t1Sub = getLiftSubstitution(workout.t1, settings.liftSubstitutions)
-  const t1Weight = t1Sub?.forceT3Progression
-    ? Math.max(t1State.weight, state.t2[workout.t1]?.weight ?? 0)
-    : t1State.weight
-  rows.push({
-    tier: 'T1',
-    name: getExerciseName(workout.t1, 'T1', settings.liftSubstitutions, settings.exerciseLibrary),
-    scheme: `${t1Config.sets}×${t1Config.reps}+`,
-    weight: t1Weight,
-    isDumbbell: isDumbbellLift(workout.t1, settings),
-  })
-
-  // T2
-  const t2State = state.t2[workout.t2]
-  const t2Config = getEffectiveStageConfig('T2', t2State.stage, workout.t2, settings.liftSubstitutions)
-  const t2Sub = getLiftSubstitution(workout.t2, settings.liftSubstitutions)
-  const t2Weight = t2Sub?.forceT3Progression
-    ? Math.max(t2State.weight, state.t1[workout.t2]?.weight ?? 0)
-    : t2State.weight
-  rows.push({
-    tier: 'T2',
-    name: getExerciseName(workout.t2, 'T2', settings.liftSubstitutions, settings.exerciseLibrary),
-    scheme: `${t2Config.sets}×${t2Config.reps}${t2Config.hasAmrap ? '+' : ''}`,
-    weight: t2Weight,
-    isDumbbell: isDumbbellLift(workout.t2, settings),
-  })
+  for (const [tier, liftId] of [['T1', workout.t1], ['T2', workout.t2]] as const) {
+    const prescription = getSlotPrescription(state, liftId, tier, settings)
+    const config = getEffectiveStageConfig(tier, prescription.stage, liftId, settings.liftSubstitutions)
+    rows.push({
+      tier,
+      name: getExerciseName(liftId, tier, settings.liftSubstitutions, settings.exerciseLibrary),
+      scheme: `${config.sets}×${config.reps}${config.hasAmrap ? '+' : ''}`,
+      weight: prescription.weight,
+      isDumbbell: isDumbbellLift(liftId, settings),
+    })
+  }
 
   // T3s
   for (const t3Id of getT3IdsForWorkout(workoutType, settings.additionalT3s)) {
@@ -58,7 +41,7 @@ function getExerciseRows(workoutType: RotatingWorkoutType, state: ProgramState, 
       tier: 'T3',
       name: getExerciseName(t3Id, 'T3', settings.liftSubstitutions, settings.exerciseLibrary),
       scheme: '3×15+',
-      weight: state.t3[t3Id]?.weight ?? 50,
+      weight: state.t3[getActiveExercise(t3Id, settings).exerciseId]?.weight ?? 50,
       isDumbbell: isDumbbellLift(t3Id, settings),
     })
   }

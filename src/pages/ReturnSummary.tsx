@@ -59,7 +59,7 @@ function ReturnSummaryForm({ state, settings }: { state: ProgramState; settings:
   )
 
   const handleConfirm = async () => {
-    await save(applyRestart(state, proposal))
+    await save(applyRestart(state, proposal, settings))
     navigate('/')
   }
 

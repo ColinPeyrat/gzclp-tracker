@@ -1,6 +1,7 @@
 import type { LiftName, LiftState, Medal, ProgramState, UserSettings, WeightUnit, Workout } from './types'
 import { LIFTS, WORKOUT_ORDER } from './types'
-import { getMaintenancePrescription } from './progression'
+import { createInitialLiftState, getMaintenancePrescription } from './progression'
+import { getActiveExercise, getActiveT1State, performedExerciseId } from './exerciseProgression'
 import { getLiftSubstitution, getT3IdsForWorkout } from './exercises'
 import { getIncrement } from './units'
 
@@ -61,7 +62,7 @@ export function getTestStep(liftId: LiftName, unit: WeightUnit): number {
 
 export function getOpeningWeight(state: ProgramState, liftId: LiftName, settings: SettingsSubset): number {
   return getMaintenancePrescription(
-    state.t1[liftId],
+    getActiveT1State(state, liftId, settings),
     settings.weightUnit,
     settings.maintenanceOverrides?.[liftId]
   ).weight
@@ -108,13 +109,12 @@ export function proposeRestart(state: ProgramState, settings: SettingsSubset): R
   // state.t3 can hold weights for exercises no longer in the rotation
   const activeT3Ids = new Set(WORKOUT_ORDER.flatMap((type) => getT3IdsForWorkout(type, settings.additionalT3s)))
   for (const id of activeT3Ids) {
-    const weight = state.t3[id]?.weight
+    const weight = state.t3[getActiveExercise(id, settings).exerciseId]?.weight
     if (weight !== undefined) proposal.t3[id] = weight
   }
 
-  // Mirrors the weight a T3-style substitute is prescribed in a Rotating Workout
   for (const liftId of getT3StyleLifts(settings)) {
-    proposal.t3StyleLifts[liftId] = Math.max(state.t1[liftId].weight, state.t2[liftId].weight)
+    proposal.t3StyleLifts[liftId] = state.t3[getActiveExercise(liftId, settings).exerciseId]?.weight ?? 0
   }
 
   return proposal
@@ -133,24 +133,30 @@ function restartLift(lift: LiftState, weight: number): LiftState {
   }
 }
 
-export function applyRestart(state: ProgramState, proposal: RestartProposal): ProgramState {
+// Proposal keys are program lifts; the restart lands on whichever exercise fills each slot
+export function applyRestart(
+  state: ProgramState,
+  proposal: RestartProposal,
+  settings: Pick<UserSettings, 'liftSubstitutions'>
+): ProgramState {
   const t1 = { ...state.t1 }
   const t2 = { ...state.t2 }
+  const t3: ProgramState['t3'] = { ...state.t3 }
+  const exerciseFor = (id: string) => getActiveExercise(id, settings).exerciseId
 
   for (const [liftId, weight] of Object.entries(proposal.t1) as [LiftName, number][]) {
-    t1[liftId] = restartLift(t1[liftId], weight)
+    const id = exerciseFor(liftId)
+    t1[id] = restartLift(t1[id] ?? createInitialLiftState(id, 'T1', weight), weight)
   }
   for (const [liftId, weight] of Object.entries(proposal.t2) as [LiftName, number][]) {
-    t2[liftId] = restartLift(t2[liftId], weight)
+    const id = exerciseFor(liftId)
+    t2[id] = restartLift(t2[id] ?? createInitialLiftState(id, 'T2', weight), weight)
   }
   for (const [liftId, weight] of Object.entries(proposal.t3StyleLifts) as [LiftName, number][]) {
-    t1[liftId] = { ...t1[liftId], weight }
-    t2[liftId] = { ...t2[liftId], weight }
+    t3[exerciseFor(liftId)] = { weight }
   }
-
-  const t3: ProgramState['t3'] = { ...state.t3 }
   for (const [id, weight] of Object.entries(proposal.t3)) {
-    t3[id] = { weight }
+    t3[exerciseFor(id)] = { weight }
   }
 
   return cancelReturnToProgression({ ...state, t1, t2, t3, nextWorkoutType: 'A1' })
@@ -183,22 +189,25 @@ export function recordTestResults(
 // Compares only against earlier tested 5RMs; the first test sets the baseline.
 export function detect5RMPRs(
   results: Partial<Record<LiftName, number>>,
-  history: Workout[]
+  history: Workout[],
+  settings: Pick<UserSettings, 'liftSubstitutions'> = {}
 ): Medal[] {
   const previousBest = new Map<string, number>()
   for (const w of history) {
     if (w.type !== 'TD') continue
     for (const ex of w.exercises) {
       if (ex.fiveRepMax === undefined) continue
-      previousBest.set(ex.liftId, Math.max(previousBest.get(ex.liftId) ?? 0, ex.fiveRepMax))
+      const id = performedExerciseId(ex)
+      previousBest.set(id, Math.max(previousBest.get(id) ?? 0, ex.fiveRepMax))
     }
   }
 
   const medals: Medal[] = []
   for (const [liftId, value] of Object.entries(results) as [LiftName, number][]) {
-    const prev = previousBest.get(liftId)
+    const exerciseId = getActiveExercise(liftId, settings).exerciseId
+    const prev = previousBest.get(exerciseId)
     if (prev !== undefined && value > prev) {
-      medals.push({ type: '5rm-pr', liftId, tier: 'T1', value, previousValue: prev })
+      medals.push({ type: '5rm-pr', liftId: exerciseId, tier: 'T1', value, previousValue: prev })
     }
   }
   return medals
