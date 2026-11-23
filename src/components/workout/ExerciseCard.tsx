@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { History, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { TierBadge } from '@/components/ui/tier-badge'
@@ -21,6 +21,7 @@ interface ExerciseCardProps {
   isDumbbell?: boolean
   onCompleteSet: (setIndex: number, reps: number) => void
   onWeightChange?: (newWeight: number) => void
+  onShowHistory?: () => void
 }
 
 export function ExerciseCard({
@@ -34,6 +35,7 @@ export function ExerciseCard({
   isDumbbell: isDumbbellProp,
   onCompleteSet,
   onWeightChange,
+  onShowHistory,
 }: ExerciseCardProps) {
   const [isWeightModalOpen, setIsWeightModalOpen] = useState(false)
   const exerciseName = getExerciseName(exercise.liftId, exercise.tier, liftSubstitutions, exerciseLibrary)
@@ -49,15 +51,29 @@ export function ExerciseCard({
     <div className="space-y-5">
       <Card>
         <CardContent className="space-y-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <TierBadge tier={exercise.tier} />
-              <span className="font-mono text-sm text-muted-foreground">{scheme}</span>
-              {isTrial && (
-                <span className="rounded-sm bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning">trial</span>
-              )}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <TierBadge tier={exercise.tier} />
+                <span className="font-mono text-sm text-muted-foreground">{scheme}</span>
+                {isTrial && (
+                  <span className="rounded-sm bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning">trial</span>
+                )}
+              </div>
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight">{exerciseName}</h2>
             </div>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight">{exerciseName}</h2>
+            {onShowHistory && (
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className="-mt-1 -mr-2 text-muted-foreground"
+                onClick={onShowHistory}
+                aria-label={`${exerciseName} history`}
+                title="Lift history"
+              >
+                <History className="size-5" />
+              </Button>
+            )}
           </div>
 
           <div className="flex items-end justify-between gap-3">

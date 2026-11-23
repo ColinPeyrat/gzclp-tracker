@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildLiftProgressions } from './liftProgressions'
+import { buildExerciseHistory, buildLiftProgressions } from './liftProgressions'
 import type { Workout } from './types'
 
 function session(date: string, weight: number, reps = [3, 3, 3, 3, 5]): Workout {
@@ -106,5 +106,66 @@ describe('buildLiftProgressions', () => {
   it('skips incomplete workouts', () => {
     const { squat } = buildLiftProgressions([{ ...testDay('2026-03-01', 100), completed: false }], {}, NOW)
     expect(squat.tests).toHaveLength(0)
+  })
+})
+
+function exercise(liftId: string, tier: 'T1' | 'T2' | 'T3', weight: number, targetSets: number, targetReps: number, reps: number[]) {
+  return {
+    liftId,
+    tier,
+    weight,
+    targetSets,
+    targetReps,
+    sets: reps.map((r, i) => ({ setNumber: i + 1, reps: r, completed: true, isAmrap: false })),
+  }
+}
+
+function workoutWith(date: string, exercises: Workout['exercises'], type: Workout['type'] = 'A1'): Workout {
+  return { id: `w-${date}`, date: `${date}T18:00:00.000Z`, type, completed: true, exercises }
+}
+
+describe('buildExerciseHistory', () => {
+  it('lists past sessions for the lift and tier, newest first, with sets and outcome', () => {
+    const history = buildExerciseHistory(
+      [
+        workoutWith('2026-03-01', [exercise('squat', 'T1', 100, 5, 3, [3, 3, 3, 3, 5]), exercise('bench', 'T2', 60, 3, 10, [10, 10, 10])]),
+        workoutWith('2026-03-08', [exercise('bench', 'T1', 80, 5, 3, [3, 3, 3, 3, 3]), exercise('squat', 'T2', 70, 3, 10, [10, 10, 10])]),
+        workoutWith('2026-03-15', [exercise('bench', 'T2', 62.5, 3, 10, [10, 9, 8])]),
+      ],
+      'bench',
+      'T2'
+    )
+    expect(history.sessions).toEqual([
+      { date: '2026-03-15T18:00:00.000Z', weight: 62.5, targetSets: 3, targetReps: 10, reps: [10, 9, 8], success: false },
+      { date: '2026-03-01T18:00:00.000Z', weight: 60, targetSets: 3, targetReps: 10, reps: [10, 10, 10], success: true },
+    ])
+  })
+
+  it('tracks T3 accessories by exercise id, counting AMRAP reps toward the target', () => {
+    const history = buildExerciseHistory(
+      [
+        workoutWith('2026-03-01', [exercise('lat-pulldown', 'T3', 40, 3, 15, [15, 15, 25])]),
+        workoutWith('2026-03-03', [exercise('dumbbell-row', 'T3', 20, 3, 15, [15, 15, 15])]),
+        workoutWith('2026-03-05', [exercise('lat-pulldown', 'T3', 45, 3, 15, [15, 12, 10])]),
+      ],
+      'lat-pulldown',
+      'T3'
+    )
+    expect(history.sessions.map((s) => [s.weight, s.success])).toEqual([
+      [45, false],
+      [40, true],
+    ])
+    expect(history.startWeight).toBe(40)
+    expect(history.currentWeight).toBe(45)
+  })
+
+  it('is empty when the lift has never been logged in that tier', () => {
+    const history = buildExerciseHistory(
+      [workoutWith('2026-03-01', [exercise('ohp', 'T1', 40, 5, 3, [3, 3, 3, 3, 3])])],
+      'ohp',
+      'T2'
+    )
+    expect(history.sessions).toEqual([])
+    expect(history.dataPoints).toEqual([])
   })
 })
