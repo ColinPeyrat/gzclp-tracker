@@ -417,11 +417,12 @@ describe('detectStageClearMedal', () => {
     expect(detectStageClearMedal(exercise, baseProgramState(), 'lbs')).toBeNull()
   })
 
-  it('handles forceT3Progression lifts', () => {
+  it("credits a T3-style substitute's stage clear to it, from its own weight", () => {
     const exercise = makeExercise({
       liftId: 'squat',
+      exerciseId: 'goblet-squat',
       tier: 'T1',
-      weight: 100,
+      weight: 30,
       targetSets: 3,
       targetReps: 15,
       sets: [makeSet(15), makeSet(15), makeSet(25, true, true)],
@@ -430,11 +431,47 @@ describe('detectStageClearMedal', () => {
     const medal = detectStageClearMedal(exercise, baseProgramState(), 'lbs', subs, 5)
     expect(medal).toEqual({
       type: 'stage-clear',
-      liftId: 'squat',
+      liftId: 'goblet-squat',
       tier: 'T1',
-      value: 105,
-      previousValue: 100,
+      value: 35,
+      previousValue: 30,
     })
+  })
+})
+
+describe('records of the Performed Exercise', () => {
+  const ohpHistory = makeWorkout({
+    exercises: [makeExercise({ liftId: 'ohp', exerciseId: 'ohp', weight: 60, sets: [makeSet(3)] })],
+  })
+  const landmineHistory = makeWorkout({
+    exercises: [makeExercise({ liftId: 'ohp', exerciseId: 'landmine-press', weight: 15, sets: [makeSet(15)] })],
+  })
+
+  it("compares a substitute's weight against its own records, not the replaced lift's", () => {
+    const map = buildHistoryMap([ohpHistory, landmineHistory])
+    const exercise = makeExercise({ liftId: 'ohp', exerciseId: 'landmine-press', weight: 20, sets: [makeSet(15)] })
+
+    expect(detectWeightPR(exercise, map)).toEqual({
+      type: 'weight-pr', liftId: 'landmine-press', tier: 'T1', value: 20, previousValue: 15,
+    })
+    expect(detectVolumePR(exercise, map)[0]).toMatchObject({ liftId: 'landmine-press', value: 300, previousValue: 225 })
+  })
+
+  it("does not let the substitute's sessions count toward the replaced lift's records", () => {
+    const map = buildHistoryMap([ohpHistory, landmineHistory])
+    const exercise = makeExercise({ liftId: 'ohp', exerciseId: 'ohp', weight: 55, sets: [makeSet(3)] })
+    expect(detectWeightPR(exercise, map)).toBeNull()
+  })
+
+  it('awards the T3 AMRAP record to the substitute', () => {
+    const exercise = makeExercise({
+      liftId: 'lat-pulldown', exerciseId: 'face-pulls', tier: 'T3', weight: 10, targetSets: 3, targetReps: 15,
+      sets: [makeSet(15), makeSet(15), makeSet(25, true, true)],
+    })
+    expect(detectVolumePR(exercise, new Map()).map((m) => [m.type, m.liftId])).toEqual([
+      ['volume-pr', 'face-pulls'],
+      ['amrap-record', 'face-pulls'],
+    ])
   })
 })
 
