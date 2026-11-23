@@ -1,4 +1,4 @@
-import type { LiftName, Workout } from './types'
+import type { LiftName, Tier, Workout } from './types'
 import { calculateProjection, getLiftDisplayName, type LiftDataPoint } from './projections'
 
 export interface TestPoint {
@@ -6,49 +6,84 @@ export interface TestPoint {
   weight: number
 }
 
-export interface LiftProgression {
+export interface SessionEntry {
+  date: string
+  weight: number
+  targetSets: number
+  targetReps: number
+  reps: number[]
+  success: boolean
+}
+
+export interface ExerciseHistory {
+  dataPoints: LiftDataPoint[]
+  sessions: SessionEntry[] // newest first
+  startWeight: number
+  currentWeight: number
+  projectedWeight: number
+}
+
+export interface LiftProgression extends ExerciseHistory {
   liftId: LiftName
   liftName: string
-  dataPoints: LiftDataPoint[]
   tests: TestPoint[]
   lastTest?: TestPoint
   previousTest?: TestPoint
   workingWeight: number // what the program has queued next, falling back to the last logged weight
   sinceResetGain?: number // working weight added since the 85% reset that followed the last test
-  startWeight: number
-  currentWeight: number
   totalGain: number
   percentGain: number
   recentGain: number // gain in last 3 months
-  projectedWeight: number
 }
 
 export const T1_LIFTS: LiftName[] = ['squat', 'bench', 'deadlift', 'ohp']
 
-function extractLiftData(workouts: Workout[], liftId: LiftName) {
+function extractLiftData(workouts: Workout[], liftId: string, tier: Tier) {
   const dataPoints: LiftDataPoint[] = []
+  const sessions: SessionEntry[] = []
   const tests: TestPoint[] = []
   const rotating: { date: string; weight: number }[] = []
 
   for (const workout of workouts) {
-    const t1Exercise = workout.exercises.find((ex) => ex.liftId === liftId && ex.tier === 'T1')
-    if (!t1Exercise) continue
+    const exercise = workout.exercises.find((ex) => ex.liftId === liftId && ex.tier === tier)
+    if (!exercise) continue
 
     if (workout.type === 'TD') {
-      if (t1Exercise.fiveRepMax !== undefined) tests.push({ date: workout.date, weight: t1Exercise.fiveRepMax })
+      if (exercise.fiveRepMax !== undefined) tests.push({ date: workout.date, weight: exercise.fiveRepMax })
       continue
     }
 
-    const totalReps = t1Exercise.sets.reduce((sum, set) => sum + (set.completed ? set.reps : 0), 0)
-    dataPoints.push({
+    const reps = exercise.sets.map((set) => (set.completed ? set.reps : 0))
+    const totalReps = reps.reduce((sum, r) => sum + r, 0)
+    const success = totalReps >= exercise.targetSets * exercise.targetReps
+    dataPoints.push({ date: workout.date, weight: exercise.weight, success })
+    sessions.unshift({
       date: workout.date,
-      weight: t1Exercise.weight,
-      success: totalReps >= t1Exercise.targetSets * t1Exercise.targetReps,
+      weight: exercise.weight,
+      targetSets: exercise.targetSets,
+      targetReps: exercise.targetReps,
+      reps,
+      success,
     })
-    if (workout.type !== 'MN') rotating.push({ date: workout.date, weight: t1Exercise.weight })
+    if (workout.type !== 'MN') rotating.push({ date: workout.date, weight: exercise.weight })
   }
 
-  return { dataPoints, tests, rotating }
+  return { dataPoints, sessions, tests, rotating }
+}
+
+function completedInOrder(workouts: Workout[]) {
+  return workouts.filter((w) => w.completed).sort((a, b) => a.date.localeCompare(b.date))
+}
+
+export function buildExerciseHistory(workouts: Workout[], liftId: string, tier: Tier): ExerciseHistory {
+  const { dataPoints, sessions } = extractLiftData(completedInOrder(workouts), liftId, tier)
+  return {
+    dataPoints,
+    sessions,
+    startWeight: dataPoints[0]?.weight ?? 0,
+    currentWeight: dataPoints[dataPoints.length - 1]?.weight ?? 0,
+    projectedWeight: calculateProjection(dataPoints),
+  }
 }
 
 export function emptyLiftProgression(liftId: LiftName): LiftProgression {
@@ -56,6 +91,7 @@ export function emptyLiftProgression(liftId: LiftName): LiftProgression {
     liftId,
     liftName: getLiftDisplayName(liftId),
     dataPoints: [],
+    sessions: [],
     tests: [],
     workingWeight: 0,
     startWeight: 0,
@@ -72,7 +108,7 @@ export function buildLiftProgressions(
   programWeights: Partial<Record<LiftName, number>> = {},
   now = new Date()
 ): Record<LiftName, LiftProgression> {
-  const completed = workouts.filter((w) => w.completed).sort((a, b) => a.date.localeCompare(b.date))
+  const completed = completedInOrder(workouts)
 
   const threeMonthsAgo = new Date(now)
   threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3)
@@ -80,7 +116,7 @@ export function buildLiftProgressions(
 
   const lifts = {} as Record<LiftName, LiftProgression>
   for (const liftId of T1_LIFTS) {
-    const { dataPoints, tests, rotating } = extractLiftData(completed, liftId)
+    const { dataPoints, sessions, tests, rotating } = extractLiftData(completed, liftId, 'T1')
     const startWeight = dataPoints[0]?.weight ?? 0
     const currentWeight = dataPoints[dataPoints.length - 1]?.weight ?? 0
     const totalGain = currentWeight - startWeight
@@ -97,6 +133,7 @@ export function buildLiftProgressions(
       liftId,
       liftName: getLiftDisplayName(liftId),
       dataPoints,
+      sessions,
       tests,
       lastTest,
       previousTest: tests[tests.length - 2],

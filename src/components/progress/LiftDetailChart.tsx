@@ -1,9 +1,9 @@
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
-import type { LiftProgression } from '../../hooks/useProgressionData'
+import type { ExerciseHistory } from '../../lib/liftProgressions'
 
 interface LiftDetailChartProps {
-  lift: LiftProgression
+  lift: ExerciseHistory
 }
 
 interface ChartPoint {

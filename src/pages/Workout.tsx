@@ -25,6 +25,7 @@ import { useRestTimer } from '../hooks/useRestTimer'
 import { ExerciseCard } from '../components/workout/ExerciseCard'
 import { RestTimer } from '../components/workout/RestTimer'
 import { WarmupModal } from '../components/workout/WarmupModal'
+import { ExerciseHistorySheet } from '../components/workout/ExerciseHistorySheet'
 import { Modal } from '../components/ui/Modal'
 import { db } from '../lib/db'
 import { applyWorkoutProgression } from '../lib/progression'
@@ -71,6 +72,7 @@ export function Workout() {
   const [showDiscardModal, setShowDiscardModal] = useState(false)
   const [showWarmupModal, setShowWarmupModal] = useState(false)
   const [showAddT3Modal, setShowAddT3Modal] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [newT3Id, setNewT3Id] = useState('')
   const [newT3Weight, setNewT3Weight] = useState('')
   const restTimer = useRestTimer()
@@ -430,6 +432,7 @@ export function Workout() {
           isDumbbell={currentIsDumbbell}
           onCompleteSet={handleCompleteSet}
           onWeightChange={updateCurrentExerciseWeight}
+          onShowHistory={() => setShowHistory(true)}
         />
       </main>
 
@@ -516,6 +519,16 @@ export function Workout() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {showHistory && (
+        <ExerciseHistorySheet
+          liftId={currentExercise.liftId}
+          tier={currentExercise.tier}
+          exerciseName={getExerciseName(currentExercise.liftId, currentExercise.tier, settings.liftSubstitutions, settings.exerciseLibrary)}
+          unit={settings.weightUnit}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
 
       {showWarmupModal && (
         <WarmupModal
