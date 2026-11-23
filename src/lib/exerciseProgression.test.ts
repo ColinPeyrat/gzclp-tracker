@@ -29,8 +29,8 @@ function makeState(): ProgramState {
   }
 }
 
-type Settings = Pick<UserSettings, 'liftSubstitutions' | 'maintenanceOverrides' | 'weightUnit'>
-const noSubs: Settings = { liftSubstitutions: [], weightUnit: 'kg' }
+type Settings = Pick<UserSettings, 'liftSubstitutions' | 'maintenanceOverrides'>
+const noSubs: Settings = { liftSubstitutions: [] }
 
 function successfulT1(exerciseId: string, weight: number): Workout {
   const exercise: ExerciseLog = {
