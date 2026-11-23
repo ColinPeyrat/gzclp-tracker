@@ -717,266 +717,98 @@ describe('applyT1Reset', () => {
   })
 })
 
-describe('applyWorkoutProgression - forceT3Progression weight sync', () => {
+describe('applyWorkoutProgression with Lift Substitutions', () => {
   function makeProgramState(overrides: Partial<ProgramState> = {}): ProgramState {
     return {
       t1: {
-        squat: { liftId: 'squat', tier: 'T1', weight: 15, stage: 1 },
-        bench: { liftId: 'bench', tier: 'T1', weight: 40, stage: 1 },
-        deadlift: { liftId: 'deadlift', tier: 'T1', weight: 50, stage: 1 },
-        ohp: { liftId: 'ohp', tier: 'T1', weight: 25, stage: 1 },
+        squat: { liftId: 'squat', tier: 'T1', weight: 100, stage: 1 },
+        bench: { liftId: 'bench', tier: 'T1', weight: 60, stage: 1 },
+        deadlift: { liftId: 'deadlift', tier: 'T1', weight: 120, stage: 1 },
+        ohp: { liftId: 'ohp', tier: 'T1', weight: 40, stage: 1 },
       },
       t2: {
-        squat: { liftId: 'squat', tier: 'T2', weight: 9, stage: 1 },
-        bench: { liftId: 'bench', tier: 'T2', weight: 24, stage: 1 },
-        deadlift: { liftId: 'deadlift', tier: 'T2', weight: 30, stage: 1 },
-        ohp: { liftId: 'ohp', tier: 'T2', weight: 15, stage: 1 },
+        squat: { liftId: 'squat', tier: 'T2', weight: 60, stage: 1 },
+        bench: { liftId: 'bench', tier: 'T2', weight: 36, stage: 1 },
+        deadlift: { liftId: 'deadlift', tier: 'T2', weight: 72, stage: 1 },
+        ohp: { liftId: 'ohp', tier: 'T2', weight: 24, stage: 1 },
       },
-      t3: { 'lat-pulldown': { weight: 50 } },
-      nextWorkoutType: 'A1',
+      t3: { 'lat-pulldown': { weight: 50 }, 'dumbbell-row': { weight: 20 } },
+      nextWorkoutType: 'A2',
       workoutCount: 0,
       ...overrides,
     }
   }
 
-  const ctx = {
+  const baseCtx = {
     unit: 'kg' as const,
     plateInventory: { '1.25': 2, '2.5': 2, '5': 2 },
-    liftSubstitutions: [{ originalLiftId: 'squat', substituteId: 'leg-press', forceT3Progression: true }],
     getSmallestPlate: () => 1.25,
   }
 
-  it('syncs T1 weight increase to T2', () => {
-    // A1 workout: T1=squat, T2=bench. Squat has forceT3Progression.
-    // T1 squat AMRAP hits 25 → weight increases from 15 to 16.25
-    const programState = makeProgramState()
-    const workout: Workout = {
-      id: '1', date: '2025-01-01', type: 'A1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'squat', tier: 'T1', weight: 15, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(25, true, true)],
-        }),
-        makeExercise({
-          liftId: 'bench', tier: 'T2', weight: 24, targetSets: 3, targetReps: 10,
-          sets: [makeSet(10), makeSet(10), makeSet(10)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
-    }
+  const successT1 = (liftId: string, exerciseId: string, weight: number) =>
+    makeExercise({
+      liftId, exerciseId, tier: 'T1', weight, targetSets: 5, targetReps: 3,
+      sets: [makeSet(3), makeSet(3), makeSet(3), makeSet(3), makeSet(5, true, true)],
+    })
+  const failedT2 = (liftId: string, exerciseId: string, weight: number) =>
+    makeExercise({
+      liftId, exerciseId, tier: 'T2', weight, targetSets: 3, targetReps: 10,
+      sets: [makeSet(10), makeSet(8), makeSet(6)],
+    })
+  const t3Hit25 = (liftId: string, exerciseId: string, weight: number, tier: 'T1' | 'T2' | 'T3' = 'T3') =>
+    makeExercise({
+      liftId, exerciseId, tier, weight, targetSets: 3, targetReps: 15,
+      sets: [makeSet(15), makeSet(15), makeSet(25, true, true)],
+    })
 
-    const result = applyWorkoutProgression(workout, programState, ctx)
-    expect(result.t1.squat.weight).toBe(16.25)
-    expect(result.t2.squat.weight).toBe(16.25) // synced from T1
-  })
-
-  it('syncs T2 weight increase to T1 using max', () => {
-    // B1 workout: T1=bench, T2=squat. Squat has forceT3Progression.
-    // T2 squat stored at 9 but synced weight is max(15, 9) = 15.
-    // AMRAP hits 25 → progresses from synced 15, not stored 9.
-    const programState = makeProgramState({ nextWorkoutType: 'B1' })
-    const workout: Workout = {
-      id: '2', date: '2025-01-02', type: 'B1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'bench', tier: 'T1', weight: 40, targetSets: 5, targetReps: 3,
-          sets: [makeSet(3), makeSet(3), makeSet(3), makeSet(3), makeSet(5, true, true)],
-        }),
-        makeExercise({
-          liftId: 'squat', tier: 'T2', weight: 9, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(25, true, true)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
-    }
-
-    const result = applyWorkoutProgression(workout, programState, ctx)
-    expect(result.t1.squat.weight).toBe(16.25) // synced from 15 + 1.25
-    expect(result.t2.squat.weight).toBe(16.25) // synced from 15 + 1.25
-  })
-
-  it('syncs T2 weight increase to T1 when T2 exceeds T1', () => {
-    // Same as above, but T1 squat starts at 9 and T2 squat starts at 15
+  it("advances a stage-ladder substitute's own progression and leaves the replaced lift dormant", () => {
     const programState = makeProgramState({
-      nextWorkoutType: 'B1',
-      t1: {
-        squat: { liftId: 'squat', tier: 'T1', weight: 9, stage: 1 },
-        bench: { liftId: 'bench', tier: 'T1', weight: 40, stage: 1 },
-        deadlift: { liftId: 'deadlift', tier: 'T1', weight: 50, stage: 1 },
-        ohp: { liftId: 'ohp', tier: 'T1', weight: 25, stage: 1 },
-      },
-      t2: {
-        squat: { liftId: 'squat', tier: 'T2', weight: 15, stage: 1 },
-        bench: { liftId: 'bench', tier: 'T2', weight: 24, stage: 1 },
-        deadlift: { liftId: 'deadlift', tier: 'T2', weight: 30, stage: 1 },
-        ohp: { liftId: 'ohp', tier: 'T2', weight: 15, stage: 1 },
-      },
+      t1: { ...makeProgramState().t1, 'push-press': { liftId: 'push-press', tier: 'T1', weight: 50, stage: 1 } },
+      t2: { ...makeProgramState().t2, 'push-press': { liftId: 'push-press', tier: 'T2', weight: 30, stage: 1 } },
     })
     const workout: Workout = {
-      id: '2b', date: '2025-01-02', type: 'B1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'bench', tier: 'T1', weight: 40, targetSets: 5, targetReps: 3,
-          sets: [makeSet(3), makeSet(3), makeSet(3), makeSet(3), makeSet(5, true, true)],
-        }),
-        makeExercise({
-          liftId: 'squat', tier: 'T2', weight: 15, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(25, true, true)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
+      id: '1', date: '2025-01-01', type: 'A2', completed: true,
+      exercises: [successT1('ohp', 'push-press', 50), failedT2('deadlift', 'deadlift', 72)],
+    }
+    const ctx = { ...baseCtx, liftSubstitutions: [{ originalLiftId: 'ohp', substituteId: 'push-press' }] }
+
+    const result = applyWorkoutProgression(workout, programState, ctx)
+
+    expect(result.t1['push-press']).toMatchObject({ weight: 52.5, stage: 1 })
+    expect(result.t1.ohp).toEqual(programState.t1.ohp)
+    expect(result.t2.deadlift.stage).toBe(2)
+  })
+
+  it('advances a T3-style substitute in a main-lift slot on its single weight', () => {
+    const programState = makeProgramState({ t3: { ...makeProgramState().t3, 'landmine-press': { weight: 15 } } })
+    const workout: Workout = {
+      id: '1', date: '2025-01-01', type: 'A2', completed: true,
+      exercises: [t3Hit25('ohp', 'landmine-press', 15, 'T1')],
+    }
+    const ctx = {
+      ...baseCtx,
+      liftSubstitutions: [{ originalLiftId: 'ohp', substituteId: 'landmine-press', forceT3Progression: true }],
     }
 
     const result = applyWorkoutProgression(workout, programState, ctx)
-    expect(result.t2.squat.weight).toBe(16.25) // 15 + 1.25
-    expect(result.t1.squat.weight).toBe(16.25) // synced from T2
+
+    expect(result.t3['landmine-press'].weight).toBe(16.25)
+    expect(result.t1.ohp).toEqual(programState.t1.ohp)
+    expect(result.t2.ohp).toEqual(programState.t2.ohp)
   })
 
-  it('uses max weight when T1 and T2 have diverged', () => {
-    // T1 squat=15, T2 squat=9 (diverged). T1 gets AMRAP 25 → 16.25.
-    // Sync should set both to 16.25 (max of 16.25 and 9)
-    const programState = makeProgramState()
+  it("advances a T3 substitute's own weight, not the replaced T3", () => {
+    const programState = makeProgramState({ t3: { ...makeProgramState().t3, 'face-pulls': { weight: 10 } } })
     const workout: Workout = {
-      id: '3', date: '2025-01-03', type: 'A1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'squat', tier: 'T1', weight: 15, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(25, true, true)],
-        }),
-        makeExercise({
-          liftId: 'bench', tier: 'T2', weight: 24, targetSets: 3, targetReps: 10,
-          sets: [makeSet(10), makeSet(10), makeSet(10)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
+      id: '1', date: '2025-01-01', type: 'A1', completed: true,
+      exercises: [t3Hit25('lat-pulldown', 'face-pulls', 10)],
     }
+    const ctx = { ...baseCtx, liftSubstitutions: [{ originalLiftId: 'lat-pulldown', substituteId: 'face-pulls' }] }
 
     const result = applyWorkoutProgression(workout, programState, ctx)
-    // T1 increased: 15 + 1.25 = 16.25
-    // T2 was 9, not in this workout so unchanged
-    // Sync: max(16.25, 9) = 16.25 for both
-    expect(result.t1.squat.weight).toBe(16.25)
-    expect(result.t2.squat.weight).toBe(16.25)
-  })
 
-  it('does not sync weights for lifts without forceT3Progression', () => {
-    const programState = makeProgramState()
-    const workout: Workout = {
-      id: '4', date: '2025-01-04', type: 'A1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'squat', tier: 'T1', weight: 15, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)], // not enough for T3 increase
-        }),
-        makeExercise({
-          liftId: 'bench', tier: 'T2', weight: 24, targetSets: 3, targetReps: 10,
-          sets: [makeSet(10), makeSet(10), makeSet(10)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
-    }
-
-    const noSubCtx = { ...ctx, liftSubstitutions: [] }
-    const result = applyWorkoutProgression(workout, programState, noSubCtx)
-    // Without forceT3Progression, bench T2 uses normal progression (independent weights)
-    expect(result.t1.bench.weight).not.toBe(result.t2.bench.weight)
-  })
-
-  it('keeps both synced when neither tier progresses', () => {
-    // AMRAP < 25, no weight increase, but sync should still equalize diverged weights
-    const programState = makeProgramState()
-    const workout: Workout = {
-      id: '5', date: '2025-01-05', type: 'A1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'squat', tier: 'T1', weight: 15, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)], // AMRAP=20, < 25
-        }),
-        makeExercise({
-          liftId: 'bench', tier: 'T2', weight: 24, targetSets: 3, targetReps: 10,
-          sets: [makeSet(10), makeSet(10), makeSet(10)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
-    }
-
-    const result = applyWorkoutProgression(workout, programState, ctx)
-    // No progression (AMRAP < 25), but sync should equalize: max(15, 9) = 15
-    expect(result.t1.squat.weight).toBe(15)
-    expect(result.t2.squat.weight).toBe(15)
-  })
-
-  it('records lastSuccessWeight on completed forceT3Progression workout', () => {
-    // T1 squat completes at synced weight 15, even with AMRAP < 25 (no progression)
-    const programState = makeProgramState()
-    const workout: Workout = {
-      id: '6', date: '2025-01-06', type: 'A1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'squat', tier: 'T1', weight: 15, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)], // AMRAP=20, no increase
-        }),
-        makeExercise({
-          liftId: 'bench', tier: 'T2', weight: 24, targetSets: 3, targetReps: 10,
-          sets: [makeSet(10), makeSet(10), makeSet(10)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
-    }
-
-    const result = applyWorkoutProgression(workout, programState, ctx)
-    // Both T1 and T2 squat should record the validated weight
-    expect(result.t1.squat.lastSuccessWeight).toBe(15)
-    expect(result.t2.squat.lastSuccessWeight).toBe(15)
-  })
-
-  it('progresses from synced weight when T1/T2 have diverged', () => {
-    // T1 squat = 15, T2 squat = 9 (diverged from initial setup)
-    // B1 workout: T2 = squat, AMRAP hits 25 → should progress from 15 (synced), not 9
-    const programState = makeProgramState({ nextWorkoutType: 'B1' })
-    const workout: Workout = {
-      id: '2c', date: '2025-01-03', type: 'B1', completed: true,
-      exercises: [
-        makeExercise({
-          liftId: 'bench', tier: 'T1', weight: 40, targetSets: 5, targetReps: 3,
-          sets: [makeSet(3), makeSet(3), makeSet(3), makeSet(3), makeSet(5, true, true)],
-        }),
-        makeExercise({
-          liftId: 'squat', tier: 'T2', weight: 15, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(26, true, true)],
-        }),
-        makeExercise({
-          liftId: 'lat-pulldown', tier: 'T3', weight: 50, targetSets: 3, targetReps: 15,
-          sets: [makeSet(15), makeSet(15), makeSet(20, true, true)],
-        }),
-      ],
-    }
-
-    const result = applyWorkoutProgression(workout, programState, ctx)
-    // Should progress from synced weight 15, not stored T2 weight 9
-    expect(result.t2.squat.weight).toBe(16.25) // 15 + 1.25
-    expect(result.t1.squat.weight).toBe(16.25) // synced
+    expect(result.t3['face-pulls'].weight).toBe(11.25)
+    expect(result.t3['lat-pulldown'].weight).toBe(50)
   })
 })
 

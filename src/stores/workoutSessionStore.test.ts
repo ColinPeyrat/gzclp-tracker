@@ -90,6 +90,51 @@ describe('workoutSessionStore', () => {
     })
   })
 
+  describe('startWorkout with a Lift Substitution', () => {
+    it("prescribes a stage-ladder substitute from its own progression and records it as the Performed Exercise", () => {
+      const programState = createMockProgramState()
+      programState.t1['front-squat'] = { liftId: 'front-squat', tier: 'T1', weight: 70, stage: 2 }
+      programState.t2['front-squat'] = { liftId: 'front-squat', tier: 'T2', weight: 40, stage: 1 }
+      const settings = { ...createMockSettings(), liftSubstitutions: [{ originalLiftId: 'squat', substituteId: 'front-squat' }] }
+
+      useWorkoutSessionStore.getState().startWorkout(programState, settings)
+
+      const t1 = useWorkoutSessionStore.getState().workout!.exercises[0]
+      expect(t1).toMatchObject({ liftId: 'squat', exerciseId: 'front-squat', weight: 70, targetSets: 6, targetReps: 2 })
+    })
+
+    it('prescribes a T3-style substitute from its single weight in both slots', () => {
+      const programState = { ...createMockProgramState(), nextWorkoutType: 'A2' as const }
+      programState.t3['landmine-press'] = { weight: 16 }
+      const settings = {
+        ...createMockSettings(),
+        liftSubstitutions: [{ originalLiftId: 'ohp', substituteId: 'landmine-press', forceT3Progression: true }],
+      }
+
+      useWorkoutSessionStore.getState().startWorkout(programState, settings)
+
+      const t1 = useWorkoutSessionStore.getState().workout!.exercises[0]
+      expect(t1).toMatchObject({ liftId: 'ohp', exerciseId: 'landmine-press', weight: 16, targetSets: 3, targetReps: 15 })
+    })
+
+    it('prescribes a T3 substitute from its own weight, not the replaced T3', () => {
+      const programState = createMockProgramState()
+      programState.t3['face-pulls'] = { weight: 20 }
+      const settings = { ...createMockSettings(), liftSubstitutions: [{ originalLiftId: 'lat-pulldown', substituteId: 'face-pulls' }] }
+
+      useWorkoutSessionStore.getState().startWorkout(programState, settings)
+
+      const t3 = useWorkoutSessionStore.getState().workout!.exercises[2]
+      expect(t3).toMatchObject({ liftId: 'lat-pulldown', exerciseId: 'face-pulls', weight: 20 })
+    })
+
+    it('records the program lift as the Performed Exercise when nothing is substituted', () => {
+      useWorkoutSessionStore.getState().startWorkout(createMockProgramState(), createMockSettings())
+      const ids = useWorkoutSessionStore.getState().workout!.exercises.map((e) => e.exerciseId)
+      expect(ids).toEqual(['squat', 'bench', 'lat-pulldown'])
+    })
+  })
+
   describe('startMaintenanceWorkout', () => {
     it('derives from lastSuccessWeight, not the next-attempt weight', () => {
       // After a successful 110 deadlift, t1.weight = 115 (next target), lastSuccessWeight = 110

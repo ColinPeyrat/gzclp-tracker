@@ -5,7 +5,8 @@ import { useRestTimerStore } from './restTimerStore'
 import type { Workout, ExerciseLog, UserSettings, ProgramState, CompletedWarmupSet } from '../lib/types'
 import { WORKOUTS, MAINTENANCE_LIFTS, MAINTENANCE_SETS, MAINTENANCE_REPS } from '../lib/types'
 import { getStageConfig, getMaintenancePrescription } from '../lib/progression'
-import { getEffectiveStageConfig, getT3IdsForWorkout, createSetLogs, getLiftSubstitution, dumbbellFlag } from '../lib/exercises'
+import { getEffectiveStageConfig, getT3IdsForWorkout, createSetLogs, dumbbellFlag } from '../lib/exercises'
+import { getActiveExercise, getActiveT1State, getSlotPrescription } from '../lib/exerciseProgression'
 
 interface WorkoutSessionState {
   workout: Workout | null
@@ -41,49 +42,31 @@ function createExerciseLogs(
   const workoutDef = WORKOUTS[programState.nextWorkoutType]
   const exercises: ExerciseLog[] = []
 
-  // T1
-  const t1State = programState.t1[workoutDef.t1]
-  const t1Config = getEffectiveStageConfig('T1', t1State.stage, workoutDef.t1, settings.liftSubstitutions)
-  const t1Sub = getLiftSubstitution(workoutDef.t1, settings.liftSubstitutions)
-  const t1Weight = t1Sub?.forceT3Progression
-    ? Math.max(t1State.weight, programState.t2[workoutDef.t1]?.weight ?? 0)
-    : t1State.weight
-  exercises.push({
-    liftId: workoutDef.t1,
-    tier: 'T1',
-    weight: t1Weight,
-    originalWeight: t1Weight,
-    targetSets: t1Config.sets,
-    targetReps: t1Config.reps,
-    sets: createSetLogs(t1Config.sets, t1Config.hasAmrap),
-    ...dumbbellFlag(workoutDef.t1, settings),
-  })
-
-  // T2
-  const t2State = programState.t2[workoutDef.t2]
-  const t2Config = getEffectiveStageConfig('T2', t2State.stage, workoutDef.t2, settings.liftSubstitutions)
-  const t2Sub = getLiftSubstitution(workoutDef.t2, settings.liftSubstitutions)
-  const t2Weight = t2Sub?.forceT3Progression
-    ? Math.max(t2State.weight, programState.t1[workoutDef.t2]?.weight ?? 0)
-    : t2State.weight
-  exercises.push({
-    liftId: workoutDef.t2,
-    tier: 'T2',
-    weight: t2Weight,
-    originalWeight: t2Weight,
-    targetSets: t2Config.sets,
-    targetReps: t2Config.reps,
-    sets: createSetLogs(t2Config.sets, t2Config.hasAmrap),
-    ...dumbbellFlag(workoutDef.t2, settings),
-  })
+  for (const [tier, liftId] of [['T1', workoutDef.t1], ['T2', workoutDef.t2]] as const) {
+    const prescription = getSlotPrescription(programState, liftId, tier, settings)
+    const config = getEffectiveStageConfig(tier, prescription.stage, liftId, settings.liftSubstitutions)
+    exercises.push({
+      liftId,
+      exerciseId: prescription.exerciseId,
+      tier,
+      weight: prescription.weight,
+      originalWeight: prescription.weight,
+      targetSets: config.sets,
+      targetReps: config.reps,
+      sets: createSetLogs(config.sets, config.hasAmrap),
+      ...dumbbellFlag(liftId, settings),
+    })
+  }
 
   // T3s
   const t3Config = getStageConfig('T3', 1)
   for (const t3Id of getT3IdsForWorkout(programState.nextWorkoutType, settings.additionalT3s)) {
+    const { exerciseId } = getActiveExercise(t3Id, settings)
     exercises.push({
       liftId: t3Id,
+      exerciseId,
       tier: 'T3',
-      weight: programState.t3[t3Id]?.weight ?? 50,
+      weight: programState.t3[exerciseId]?.weight ?? 50,
       targetSets: t3Config.sets,
       targetReps: t3Config.reps,
       sets: createSetLogs(t3Config.sets, true),
@@ -143,12 +126,13 @@ export const useWorkoutSessionStore = create<WorkoutSessionStore>()(
 
         const exercises: ExerciseLog[] = MAINTENANCE_LIFTS.map((liftId) => {
           const { weight } = getMaintenancePrescription(
-            programState.t1[liftId],
+            getActiveT1State(programState, liftId, settings),
             settings.weightUnit,
             settings.maintenanceOverrides?.[liftId]
           )
           return {
             liftId,
+            exerciseId: getActiveExercise(liftId, settings).exerciseId,
             tier: 'T1' as const,
             weight,
             originalWeight: weight,
@@ -270,6 +254,7 @@ export const useWorkoutSessionStore = create<WorkoutSessionStore>()(
         const t3Config = getStageConfig('T3', 1)
         const newExercise: ExerciseLog = {
           liftId: t3Id,
+          exerciseId: t3Id,
           tier: 'T3',
           weight,
           targetSets: t3Config.sets,
