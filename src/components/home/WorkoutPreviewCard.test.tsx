@@ -50,10 +50,8 @@ describe('Coming up workout card', () => {
       exerciseLibrary: [{ id: 'leg-press', name: 'Leg Press' }],
       liftSubstitutions: [{ originalLiftId: 'squat', substituteId: 'leg-press', forceT3Progression: true }],
     }
-    const subState = makeState(
-      { squat: 300, bench: 155, ohp: 95, deadlift: 275 },
-      { squat: 320, bench: 115, ohp: 65, deadlift: 205 }
-    )
+    // A T3-style substitute has its own single weight; the replaced squat's stays dormant
+    const subState = { ...state, t3: { 'leg-press': { weight: 320 } } }
     expect(comingUpText(subState, settings)).toBe('B1 T1 Bench Press 155 lbs T2 Leg Press 320 lbs')
   })
 

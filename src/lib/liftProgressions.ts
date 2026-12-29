@@ -77,8 +77,8 @@ function completedInOrder(workouts: Workout[]) {
   return workouts.filter((w) => w.completed).sort((a, b) => a.date.localeCompare(b.date))
 }
 
-export function buildExerciseHistory(workouts: Workout[], liftId: string, tier: Tier): ExerciseHistory {
-  const { dataPoints, sessions } = extractLiftData(completedInOrder(workouts), liftId, tier)
+export function buildExerciseHistory(workouts: Workout[], exerciseId: string, tier: Tier): ExerciseHistory {
+  const { dataPoints, sessions } = extractLiftData(completedInOrder(workouts), exerciseId, tier)
   return {
     dataPoints,
     sessions,
