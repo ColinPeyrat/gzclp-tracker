@@ -7,13 +7,14 @@ import { LiftDetailChart } from './LiftDetailChart'
 interface LiftDetailProps {
   history: ExerciseHistory
   unit: WeightUnit
+  showProgress?: boolean
 }
 
 function formatSessionDate(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export function LiftDetail({ history, unit }: LiftDetailProps) {
+export function LiftDetail({ history, unit, showProgress = true }: LiftDetailProps) {
   if (history.sessions.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-lg bg-card px-6 py-12 text-center">
@@ -34,40 +35,44 @@ export function LiftDetail({ history, unit }: LiftDetailProps) {
 
   return (
     <div className="space-y-5">
-      <LiftDetailChart lift={history} />
+      {showProgress && (
+        <>
+        <LiftDetailChart lift={history} />
 
-      <div className="grid grid-cols-3 divide-x divide-border rounded-lg bg-card py-3">
-        {stats.map((stat) => (
-          <div key={stat.label} className="px-4">
-            <p className="text-xs text-muted-foreground">{stat.label}</p>
-            <p className="mt-0.5 tabular-nums">
-              {stat.value !== null ? (
-                <>
-                  <span className="text-lg font-semibold">{stat.value}</span>
-                  <span className="ml-1 text-xs text-muted-foreground">{unit}</span>
-                </>
-              ) : (
-                <span className="text-lg font-semibold text-muted-foreground">—</span>
-              )}
-            </p>
-          </div>
-        ))}
-      </div>
+        <div className="grid grid-cols-3 divide-x divide-border rounded-lg bg-card py-3">
+          {stats.map((stat) => (
+            <div key={stat.label} className="px-4">
+              <p className="text-xs text-muted-foreground">{stat.label}</p>
+              <p className="mt-0.5 tabular-nums">
+                {stat.value !== null ? (
+                  <>
+                    <span className="text-lg font-semibold">{stat.value}</span>
+                    <span className="ml-1 text-xs text-muted-foreground">{unit}</span>
+                  </>
+                ) : (
+                  <span className="text-lg font-semibold text-muted-foreground">—</span>
+                )}
+              </p>
+            </div>
+          ))}
+        </div>
 
-      <div className="flex items-center gap-4 px-1 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-success" />
-          Hit target
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-destructive" />
-          Missed target
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-4 border-t border-dashed border-primary/60" />
-          Projection
-        </span>
-      </div>
+        <div className="flex items-center gap-4 px-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-success" />
+            Hit target
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-destructive" />
+            Missed target
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-4 border-t border-dashed border-primary/60" />
+            Projection
+          </span>
+        </div>
+        </>
+      )}
 
       <section className="space-y-2">
         <h2 className="px-1 text-sm text-muted-foreground">Sessions</h2>

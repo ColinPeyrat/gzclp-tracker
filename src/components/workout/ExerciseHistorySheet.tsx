@@ -24,7 +24,7 @@ export function ExerciseHistorySheet({ liftId, tier, exerciseName, unit, onClose
             {exerciseName}
           </DialogTitle>
         </DialogHeader>
-        {history && <LiftDetail history={history} unit={unit} />}
+        {history && <LiftDetail history={history} unit={unit} showProgress={false} />}
       </DialogContent>
     </Dialog>
   )
