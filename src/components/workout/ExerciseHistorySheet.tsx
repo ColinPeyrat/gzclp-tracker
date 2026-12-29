@@ -5,15 +5,15 @@ import { LiftDetail } from '../progress/LiftDetail'
 import type { Tier, WeightUnit } from '../../lib/types'
 
 interface ExerciseHistorySheetProps {
-  liftId: string
+  exerciseId: string // the Performed Exercise, so a substitute shows its own sessions
   tier: Tier
   exerciseName: string
   unit: WeightUnit
   onClose: () => void
 }
 
-export function ExerciseHistorySheet({ liftId, tier, exerciseName, unit, onClose }: ExerciseHistorySheetProps) {
-  const history = useExerciseHistory(liftId, tier)
+export function ExerciseHistorySheet({ exerciseId, tier, exerciseName, unit, onClose }: ExerciseHistorySheetProps) {
+  const history = useExerciseHistory(exerciseId, tier)
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

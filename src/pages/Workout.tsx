@@ -33,6 +33,7 @@ import { buildHistoryMap, detectWeightPR, detectVolumePR, detectRepPR, detectSta
 import { getSmallestPlate } from '../lib/plates'
 import { vibrate } from '../lib/haptics'
 import { getLiftSubstitution, getLoggedExerciseName, isDumbbellLift } from '../lib/exercises'
+import { performedExerciseId } from '../lib/exerciseProgression'
 import { useMedalToastStore } from '../stores/medalToastStore'
 import type { Medal, Workout as WorkoutType } from '../lib/types'
 import { getWorkoutLabel } from '../lib/types'
@@ -522,9 +523,9 @@ export function Workout() {
 
       {showHistory && (
         <ExerciseHistorySheet
-          liftId={currentExercise.liftId}
+          exerciseId={performedExerciseId(currentExercise)}
           tier={currentExercise.tier}
-          exerciseName={getExerciseName(currentExercise.liftId, currentExercise.tier, settings.liftSubstitutions, settings.exerciseLibrary)}
+          exerciseName={getLoggedExerciseName(currentExercise, settings.exerciseLibrary)}
           unit={settings.weightUnit}
           onClose={() => setShowHistory(false)}
         />

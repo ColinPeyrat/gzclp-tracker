@@ -159,6 +159,14 @@ describe('buildExerciseHistory', () => {
     expect(history.currentWeight).toBe(45)
   })
 
+  it('follows the Performed Exercise, not the slot it filled', () => {
+    const ownOhp = exercise('ohp', 'T1', 40, 5, 3, [3, 3, 3, 3, 3])
+    const landmine = { ...exercise('ohp', 'T1', 20, 3, 15, [15, 15, 15]), exerciseId: 'landmine-press' }
+    const workouts = [workoutWith('2026-03-01', [ownOhp]), workoutWith('2026-03-08', [landmine])]
+    expect(buildExerciseHistory(workouts, 'landmine-press', 'T1').sessions.map((s) => s.weight)).toEqual([20])
+    expect(buildExerciseHistory(workouts, 'ohp', 'T1').sessions.map((s) => s.weight)).toEqual([40])
+  })
+
   it('is empty when the lift has never been logged in that tier', () => {
     const history = buildExerciseHistory(
       [workoutWith('2026-03-01', [exercise('ohp', 'T1', 40, 5, 3, [3, 3, 3, 3, 3])])],
