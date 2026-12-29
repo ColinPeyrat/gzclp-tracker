@@ -94,7 +94,7 @@ export function WorkoutPreviewCard({ workoutType, state, settings, isNext }: Wor
   }
 
   return (
-    <div className="w-40 shrink-0 snap-start rounded-lg bg-card p-4">
+    <div className="w-60 shrink-0 snap-start rounded-lg bg-card p-4">
       <div className="mb-3 text-xl font-semibold">{workoutType}</div>
       <ul className="space-y-1.5">
         {rows.slice(0, 2).map((row) => (
