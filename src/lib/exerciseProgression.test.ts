@@ -5,6 +5,7 @@ import {
   getSubstitutionWeightPrompt,
   getRemovalWeightPrompt,
   getAvailableSubstitutes,
+  getAvailableAdditionalT3s,
 } from './exerciseProgression'
 import { applyWorkoutProgression } from './progression'
 import type { ExerciseLog, ProgramState, UserSettings, Workout } from './types'
@@ -194,12 +195,59 @@ describe('getAvailableSubstitutes', () => {
   const library = [{ id: 'push-press', name: 'Push Press' }, { id: 'landmine-press', name: 'Landmine Press' }]
 
   it('hides exercises already substituting for another lift', () => {
-    const subs = [{ originalLiftId: 'bench', substituteId: 'push-press' }]
-    expect(getAvailableSubstitutes(library, subs, 'ohp').map((e) => e.id)).toEqual(['landmine-press'])
+    const liftSubstitutions = [{ originalLiftId: 'bench', substituteId: 'push-press' }]
+    expect(getAvailableSubstitutes(library, { liftSubstitutions }, 'ohp').map((e) => e.id)).toEqual(['landmine-press'])
   })
 
   it("still offers the lift's own current substitute", () => {
-    const subs = [{ originalLiftId: 'ohp', substituteId: 'push-press' }]
-    expect(getAvailableSubstitutes(library, subs, 'ohp').map((e) => e.id)).toEqual(['push-press', 'landmine-press'])
+    const liftSubstitutions = [{ originalLiftId: 'ohp', substituteId: 'push-press' }]
+    expect(getAvailableSubstitutes(library, { liftSubstitutions }, 'ohp').map((e) => e.id)).toEqual(['push-press', 'landmine-press'])
+  })
+
+  // Sharing an exercise id would share its T3 weight with the accessory
+  it('hides T3 accessories performed in the program', () => {
+    const withAccessories = [...library, { id: 'lat-pulldown', name: 'Lat Pulldown' }, { id: 'dumbbell-row', name: 'Dumbbell Row' }]
+    expect(getAvailableSubstitutes(withAccessories, {}, 'squat').map((e) => e.id)).toEqual(['push-press', 'landmine-press'])
+  })
+
+  it('hides additional T3s', () => {
+    const additionalT3s = [{ workoutType: 'A1' as const, exerciseIds: ['push-press'] }]
+    expect(getAvailableSubstitutes(library, { additionalT3s }, 'ohp').map((e) => e.id)).toEqual(['landmine-press'])
+  })
+
+  it('offers a T3 accessory once a substitute has replaced it', () => {
+    const withAccessory = [...library, { id: 'lat-pulldown', name: 'Lat Pulldown' }]
+    const liftSubstitutions = [{ originalLiftId: 'lat-pulldown', substituteId: 'push-press' }]
+    expect(getAvailableSubstitutes(withAccessory, { liftSubstitutions }, 'ohp').map((e) => e.id)).toEqual(['landmine-press', 'lat-pulldown'])
+  })
+})
+
+describe('getAvailableAdditionalT3s', () => {
+  const library = [
+    { id: 'lat-pulldown', name: 'Lat Pulldown' },
+    { id: 'dumbbell-row', name: 'Dumbbell Row' },
+    { id: 'landmine-press', name: 'Landmine Press' },
+    { id: 'pullups', name: 'Pullups' },
+    { id: 'curls', name: 'Curls' },
+  ]
+  const ids = (exercises: { id: string }[]) => exercises.map((e) => e.id)
+
+  it("hides the workout's own T3 and exercises already added to it", () => {
+    const additionalT3s = [{ workoutType: 'A1' as const, exerciseIds: ['curls'] }]
+    expect(ids(getAvailableAdditionalT3s(library, { additionalT3s }, 'A1'))).toEqual(['dumbbell-row', 'landmine-press', 'pullups'])
+  })
+
+  // A substitute in the same slot as an extra T3 would share its weight and progress twice
+  it('hides exercises filling a slot as a substitute', () => {
+    const liftSubstitutions = [
+      { originalLiftId: 'ohp', substituteId: 'landmine-press', forceT3Progression: true },
+      { originalLiftId: 'lat-pulldown', substituteId: 'pullups' },
+    ]
+    expect(ids(getAvailableAdditionalT3s(library, { liftSubstitutions }, 'A2'))).toEqual(['lat-pulldown', 'curls'])
+  })
+
+  it('still offers an accessory that is another workout\'s T3 or extra T3', () => {
+    const additionalT3s = [{ workoutType: 'B1' as const, exerciseIds: ['curls'] }]
+    expect(ids(getAvailableAdditionalT3s(library, { additionalT3s }, 'A1'))).toEqual(['dumbbell-row', 'landmine-press', 'pullups', 'curls'])
   })
 })
