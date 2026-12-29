@@ -34,6 +34,7 @@ import {
   getSubstitutionWeightPrompt,
   getRemovalWeightPrompt,
   getAvailableSubstitutes,
+  getAvailableAdditionalT3s,
   getActiveT1State,
 } from '../lib/exerciseProgression'
 import { useNavigate } from 'react-router-dom'
@@ -395,7 +396,7 @@ export function Settings() {
   const additionalT3s = settings.additionalT3s ?? []
 
   const availableSubstitutes = selectedOriginalLift
-    ? getAvailableSubstitutes(exerciseLibrary, liftSubstitutions, selectedOriginalLift)
+    ? getAvailableSubstitutes(exerciseLibrary, settings, selectedOriginalLift)
     : []
   const dumbbellLifts = settings.dumbbellLifts ?? []
 
@@ -405,15 +406,8 @@ export function Settings() {
   }
 
   // Get exercises available to assign as additional T3s for the selected workout
-  const getAvailableT3sForWorkout = (workoutType: RotatingWorkoutType) => {
-    const defaultT3 = WORKOUTS[workoutType].t3
-    const assignment = additionalT3s.find((a) => a.workoutType === workoutType)
-    const assignedIds = new Set(assignment?.exerciseIds ?? [])
-
-    return exerciseLibrary.filter(
-      (ex) => ex.id !== defaultT3 && !assignedIds.has(ex.id)
-    )
-  }
+  const getAvailableT3sForWorkout = (workoutType: RotatingWorkoutType) =>
+    getAvailableAdditionalT3s(exerciseLibrary, settings, workoutType)
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col pb-[calc(var(--nav-height)+1rem)]">
@@ -933,6 +927,8 @@ export function Settings() {
                   className={LIST_BUTTON}
                   onClick={() => {
                     setSelectedOriginalLift(lift.id)
+                    // Re-picking or swapping keeps how the slot progresses unless changed here
+                    setSubstituteForceT3(current?.forceT3Progression ?? false)
                     setSubstitutionStep('select-substitute')
                   }}
                 >
@@ -985,7 +981,7 @@ export function Settings() {
                   ))}
                   {availableSubstitutes.length === 0 && (
                     <p className="text-sm text-muted-foreground">
-                      No exercises available. Add exercises to your library; each can substitute for one lift at a time.
+                      No exercises available. Add one to your library: an exercise already in the program, as a substitute or a T3, can’t fill a second slot.
                     </p>
                   )}
                   <Button
@@ -1139,7 +1135,7 @@ export function Settings() {
               ))}
               {getAvailableT3sForWorkout(assignT3RotatingWorkoutType).length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  All exercises from your library are already assigned to this workout.
+                  No exercises available. Exercises already in this workout or used as a substitute can’t be added.
                 </p>
               )}
             </div>

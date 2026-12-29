@@ -1,6 +1,6 @@
-import type { ExerciseDefinition, ExerciseLog, LiftName, LiftState, LiftSubstitution, ProgramState, UserSettings } from './types'
-import { LIFTS } from './types'
-import { getLiftSubstitution } from './exercises'
+import type { ExerciseDefinition, ExerciseLog, LiftName, LiftState, LiftSubstitution, ProgramState, RotatingWorkoutType, UserSettings } from './types'
+import { LIFTS, WORKOUT_ORDER } from './types'
+import { getLiftSubstitution, getT3IdsForWorkout } from './exercises'
 
 // See docs/adr/0004-substitutes-own-their-progression.md
 
@@ -171,12 +171,33 @@ export function removeSubstitution(
   }
 }
 
-// One exercise substitutes for at most one lift at a time
+// An exercise fills at most one slot: one already in the program (a substitute, a T3
+// accessory or an additional T3) would share its progression with that slot
 export function getAvailableSubstitutes(
   library: ExerciseDefinition[],
-  substitutions: LiftSubstitution[] | undefined,
+  settings: Pick<UserSettings, 'liftSubstitutions' | 'additionalT3s'>,
   liftId: string
 ): ExerciseDefinition[] {
-  const taken = new Set((substitutions ?? []).filter((s) => s.originalLiftId !== liftId).map((s) => s.substituteId))
-  return library.filter((ex) => ex.id !== liftId && !taken.has(ex.id))
+  const substitutions = settings.liftSubstitutions ?? []
+  const ownSubstitute = getLiftSubstitution(liftId, substitutions)?.substituteId
+  const t3Ids = new Set(WORKOUT_ORDER.flatMap((type) => getT3IdsForWorkout(type, settings.additionalT3s)))
+  const taken = new Set([
+    ...substitutions.map((s) => s.substituteId),
+    ...[...t3Ids].map((id) => getActiveExercise(id, settings).exerciseId),
+  ])
+  return library.filter((ex) => ex.id !== liftId && (ex.id === ownSubstitute || !taken.has(ex.id)))
+}
+
+// An exercise filling a slot as a substitute would share its weight with an extra T3 of the
+// same exercise. The same accessory on several workouts is fine: that's one T3 progression.
+export function getAvailableAdditionalT3s(
+  library: ExerciseDefinition[],
+  settings: Pick<UserSettings, 'liftSubstitutions' | 'additionalT3s'>,
+  workoutType: RotatingWorkoutType
+): ExerciseDefinition[] {
+  const hidden = new Set([
+    ...getT3IdsForWorkout(workoutType, settings.additionalT3s),
+    ...(settings.liftSubstitutions ?? []).map((s) => s.substituteId),
+  ])
+  return library.filter((ex) => !hidden.has(ex.id))
 }
