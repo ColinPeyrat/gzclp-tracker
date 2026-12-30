@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildExerciseHistory, buildLiftProgressions } from './liftProgressions'
+import { buildDormantExerciseHistories, buildExerciseHistory, buildLiftProgressions } from './liftProgressions'
 import type { Workout } from './types'
 
 function session(date: string, weight: number, reps = [3, 3, 3, 3, 5]): Workout {
@@ -193,5 +193,60 @@ describe('buildLiftProgressions with a Lift Substitution', () => {
     expect(squat.liftName).toBe('Front Squat')
     expect(squat.dataPoints.map((p) => p.weight)).toEqual([70])
     expect(squat.workingWeight).toBe(72.5)
+  })
+})
+
+describe('buildDormantExerciseHistories', () => {
+  const library = [
+    { id: 'front-squat', name: 'Front Squat' },
+    { id: 'landmine-press', name: 'Landmine Press' },
+  ]
+  const performed = (date: string, weight: number, exerciseId?: string) => {
+    const w = session(date, weight)
+    if (exerciseId) w.exercises[0].exerciseId = exerciseId
+    return w
+  }
+
+  it('lists a substitute that no longer fills its slot, with its own history', () => {
+    const workouts = [performed('2026-02-01', 70, 'front-squat'), performed('2026-03-01', 100)]
+
+    const dormant = buildDormantExerciseHistories(workouts, { exerciseLibrary: library })
+
+    expect(dormant.map((d) => d.name)).toEqual(['Front Squat'])
+    expect(dormant[0].history.sessions.map((s) => s.weight)).toEqual([70])
+  })
+
+  it('lists a main lift while a substitute fills its slot', () => {
+    const workouts = [performed('2026-02-01', 100), performed('2026-03-01', 70, 'front-squat')]
+    const settings = {
+      liftSubstitutions: [{ originalLiftId: 'squat', substituteId: 'front-squat' }],
+      exerciseLibrary: library,
+    }
+
+    const dormant = buildDormantExerciseHistories(workouts, settings)
+
+    expect(dormant.map((d) => [d.exerciseId, d.name])).toEqual([['squat', 'Squat']])
+  })
+
+  it('lists the most recently performed first', () => {
+    const workouts = [
+      performed('2026-01-01', 70, 'front-squat'),
+      performed('2026-02-01', 30, 'landmine-press'),
+      performed('2026-03-01', 100),
+    ]
+    const dormant = buildDormantExerciseHistories(workouts, { exerciseLibrary: library })
+    expect(dormant.map((d) => d.exerciseId)).toEqual(['landmine-press', 'front-squat'])
+  })
+
+  it('is empty when every exercise with history fills a slot', () => {
+    expect(buildDormantExerciseHistories([performed('2026-03-01', 100)], {})).toEqual([])
+  })
+
+  it("ignores T3 accessories and Test Day-only lifts", () => {
+    const accessory = performed('2026-03-01', 40, 'pullups')
+    accessory.exercises[0] = { ...accessory.exercises[0], liftId: 'lat-pulldown', tier: 'T3' }
+    const tested = testDay('2026-03-10', 110)
+    tested.exercises[0].exerciseId = 'front-squat'
+    expect(buildDormantExerciseHistories([accessory, tested], { exerciseLibrary: library })).toEqual([])
   })
 })

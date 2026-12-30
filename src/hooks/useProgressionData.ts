@@ -5,12 +5,20 @@ import type { LiftName } from '../lib/types'
 import { useProgramStore } from '../stores/programStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { getSlotPrescription } from '../lib/exerciseProgression'
-import { buildLiftProgressions, emptyLiftProgression, T1_LIFTS, type LiftProgression } from '../lib/liftProgressions'
+import {
+  buildDormantExerciseHistories,
+  buildLiftProgressions,
+  emptyLiftProgression,
+  T1_LIFTS,
+  type DormantExerciseHistory,
+  type LiftProgression,
+} from '../lib/liftProgressions'
 
 export type { LiftProgression } from '../lib/liftProgressions'
 
 export function useProgressionData(): {
   lifts: Record<LiftName, LiftProgression>
+  dormant: DormantExerciseHistory[]
   loading: boolean
 } {
   const workouts = useLiveQuery(() => db.workouts.orderBy('date').toArray(), [])
@@ -25,7 +33,7 @@ export function useProgressionData(): {
   if (workouts === undefined || !programLoaded || !settingsLoaded) {
     const emptyLifts = {} as Record<LiftName, LiftProgression>
     for (const liftId of T1_LIFTS) emptyLifts[liftId] = emptyLiftProgression(liftId)
-    return { lifts: emptyLifts, loading: true }
+    return { lifts: emptyLifts, dormant: [], loading: true }
   }
 
   const programWeights: Partial<Record<LiftName, number>> = {}
@@ -34,5 +42,9 @@ export function useProgressionData(): {
     if (prescription) programWeights[liftId] = prescription.weight
   }
 
-  return { lifts: buildLiftProgressions(workouts, programWeights, new Date(), settings), loading: false }
+  return {
+    lifts: buildLiftProgressions(workouts, programWeights, new Date(), settings),
+    dormant: buildDormantExerciseHistories(workouts, settings),
+    loading: false,
+  }
 }
