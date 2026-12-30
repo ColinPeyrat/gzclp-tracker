@@ -1,5 +1,5 @@
 import type { LiftName, Tier, UserSettings, Workout } from './types'
-import { getActiveExercise, performedExerciseId } from './exerciseProgression'
+import { getActiveExercise, isMainLift, performedExerciseId } from './exerciseProgression'
 import { getExerciseDisplayName } from './exercises'
 import { calculateProjection, getLiftDisplayName, type LiftDataPoint } from './projections'
 
@@ -88,6 +88,37 @@ export function buildExerciseHistory(workouts: Workout[], exerciseId: string, ti
   }
 }
 
+export interface DormantExerciseHistory {
+  exerciseId: string
+  name: string
+  history: ExerciseHistory
+}
+
+// Exercises logged in a main-lift slot that no longer fill one: a dropped substitute, or a
+// main lift while a substitute stands in for it. Most recently performed first.
+export function buildDormantExerciseHistories(
+  workouts: Workout[],
+  settings: Pick<UserSettings, 'liftSubstitutions' | 'exerciseLibrary'>
+): DormantExerciseHistory[] {
+  const active = new Set(T1_LIFTS.map((liftId) => getActiveExercise(liftId, settings).exerciseId))
+  const dormantIds = new Set<string>()
+  for (const workout of workouts) {
+    if (!workout.completed || workout.type === 'TD') continue
+    for (const ex of workout.exercises) {
+      const id = performedExerciseId(ex)
+      if (ex.tier === 'T1' && isMainLift(ex.liftId) && !active.has(id)) dormantIds.add(id)
+    }
+  }
+
+  return [...dormantIds]
+    .map((exerciseId) => ({
+      exerciseId,
+      name: isMainLift(exerciseId) ? getLiftDisplayName(exerciseId) : getExerciseDisplayName(exerciseId, settings.exerciseLibrary),
+      history: buildExerciseHistory(workouts, exerciseId, 'T1'),
+    }))
+    .sort((a, b) => b.history.sessions[0].date.localeCompare(a.history.sessions[0].date))
+}
+
 export function emptyLiftProgression(liftId: LiftName): LiftProgression {
   return {
     liftId,
@@ -119,7 +150,7 @@ export function buildLiftProgressions(
 
   const lifts = {} as Record<LiftName, LiftProgression>
   for (const liftId of T1_LIFTS) {
-    // Each card follows the exercise filling the slot; dormant exercises' history isn't shown
+    // Each card follows the exercise filling the slot; dormant ones come from buildDormantExerciseHistories
     const { exerciseId } = getActiveExercise(liftId, settings)
     const { dataPoints, sessions, tests, rotating } = extractLiftData(completed, exerciseId, 'T1')
     const startWeight = dataPoints[0]?.weight ?? 0
